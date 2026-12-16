@@ -50,7 +50,7 @@ private inline fun <reified T> stub(crossinline answer: (String) -> Any?): T =
     } as T
 
 @android.annotation.SuppressLint("RestrictedApi")
-private fun previewCamera(): Camera {
+private fun previewCamera(pendingEv: MutableList<CallbackToFutureAdapter.Completer<Int>>? = null): Camera {
     val exposure = stub<ExposureState> {
         when (it) {
             "isExposureCompensationSupported" -> true
@@ -85,7 +85,11 @@ private fun previewCamera(): Camera {
                 reply.set(null)
                 "release AF"
             }
-            "setExposureCompensationIndex", "setZoomRatio" ->
+            "setExposureCompensationIndex" -> CallbackToFutureAdapter.getFuture<Int> { reply ->
+                if (pendingEv == null) reply.set(0) else pendingEv.add(reply)
+                "mock EV"
+            }
+            "setZoomRatio" ->
                 CallbackToFutureAdapter.getFuture<Int> { reply -> reply.set(0); "mock camera" }
             else -> error(it)
         }
@@ -128,15 +132,96 @@ class CameraUiTest {
     }
 
     // Optional renders use a local fixture. The normal suite needs no photo or camera.
-    private fun render(name: String) {
+    private fun render(name: String, sheet: Boolean = false) {
         val directory = previewDir ?: return
         val bitmap = compose.runOnIdle {
-            val root = compose.activity.window.decorView
+            val decor = compose.activity.window.decorView
+            val root = if (sheet) android.view.inspector.WindowInspector.getGlobalWindowViews()
+                .last { it !== decor } else decor
             Bitmap.createBitmap(root.width,root.height,Bitmap.Config.ARGB_8888).also {
                 root.draw(android.graphics.Canvas(it))
             }
         }
         directory.resolve("$name.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG,100,it) }
+    }
+
+    @Test fun streamFailureLeavesEscapeRoutesButNoShutter(): Unit = with(compose) {
+        val lens = showCamera()
+        try {
+            runOnIdle { lens.camera = null }
+            val flip = onNodeWithContentDescription("Switch camera")
+            val mode = onNodeWithText("PORTRAIT")
+            flip.assertIsNotEnabled()
+            mode.assertIsNotEnabled()
+            runOnIdle { lens.error = CameraFailure.UNAVAILABLE }
+            onNodeWithText("Try again").assertIsEnabled()
+            flip.assertIsNotEnabled()
+            runOnIdle { lens.error = CameraFailure.STREAM }
+            mode.assertIsEnabled()
+            onNodeWithContentDescription("Take photo").assertIsNotEnabled()
+            flip.assertIsEnabled().performClick()
+            runOnIdle {
+                assertTrue(lens.front)
+                assertNull(activity.volumeShutter)
+                lens.busy = true
+            }
+            mode.assertIsNotEnabled()
+            flip.assertIsNotEnabled()
+        } finally { runOnUiThread { lens.close() } }
+    }
+
+    @Test fun resumeReadsActualZoomAndExposureAndDiscardsQueuedZoom(): Unit = with(compose) {
+        val lens = showCamera()
+        try {
+            runOnIdle {
+                lens.adjustExposure(2)
+                lens.setMagnification(3f)
+                assertEquals(2, lens.ev)
+                assertEquals(3f, lens.zoom, .001f)
+                lens.pauseCamera()
+                lens.syncControls()
+                assertEquals(0, lens.ev)
+                assertEquals(1f, lens.zoom, .001f)
+            }
+            onNodeWithContentDescription("Zoom 1 times").assertIsSelected()
+        } finally { runOnUiThread { lens.close() } }
+    }
+
+    @Test fun oldExposureFailureCannotRevertANewerRequestForTheSameValue(): Unit = with(compose) {
+        val requests = mutableListOf<CallbackToFutureAdapter.Completer<Int>>()
+        val lens = showCamera()
+        try {
+            runOnIdle {
+                lens.camera = previewCamera(requests)
+                for (index in listOf(2,3,2)) lens.adjustExposure(index)
+                requests[0].setCancelled()
+                requests[1].setCancelled()
+            }
+            runOnIdle {
+                assertEquals(2, lens.ev)
+                requests[2].setException(IllegalStateException("cancelled"))
+            }
+            runOnIdle { assertEquals(0, lens.ev) }
+        } finally { runOnUiThread { lens.close() } }
+    }
+
+    @Test fun modeSettingsAppearInThePhotoSheet(): Unit = with(compose) {
+        val lens = showCamera()
+        try {
+            onNodeWithContentDescription("Camera settings").performClick()
+            onNodeWithText("Luma HDR").assertIsDisplayed()
+            onNodeWithText("Motion protection").assertIsDisplayed()
+            render("photo-settings", sheet = true)
+            onNodeWithText("On").performClick()
+            onNodeWithText("Auto Night").assertDoesNotExist()
+            onNodeWithText("Auto").performClick()
+            onNodeWithText("Auto Night").assertIsOff()
+            onNodeWithText("Camera tips").performScrollTo().performClick()
+            onNodeWithText("Tap the EV reading", substring = true).performScrollTo().assertIsDisplayed()
+            onNodeWithText("Camera tips").performScrollTo().performClick()
+            onNodeWithText("Tap the EV reading", substring = true).assertDoesNotExist()
+            onNodeWithText("Done").performClick()
+        } finally { runOnUiThread { lens.close() } }
     }
 
     @Test fun focusLockSurvivesExposureAndReleasesOnTapZoomAndPause() = with(compose) {
@@ -162,6 +247,9 @@ class CameraUiTest {
                     assertTrue("AF lock lost in $mode", lens.focusLock?.locked == true)
                     assertTrue("EV drag ignored in $mode", lens.ev > 0)
                 }
+                render(if (mode == Mode.VIDEO) "exposure-video" else "exposure-photo")
+                onNodeWithText(" EV ", substring = true).performClick()
+                runOnIdle { assertEquals(0,lens.ev); assertTrue(lens.focusLock?.locked == true) }
                 finder.performTouchInput { click(center) }
                 onNodeWithText("AF LOCK").assertDoesNotExist()
                 finder.performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnLongClick)
@@ -234,6 +322,8 @@ class CameraUiTest {
             }
             onNodeWithContentDescription("Camera settings").performClick()
             onNodeWithText("Histogram").assertDoesNotExist()
+            onNodeWithText("Framing coach").assertDoesNotExist()
+            render("video-settings", sheet = true)
             onNodeWithText("Grid").performScrollTo().assertIsDisplayed()
             onNodeWithText("Done").performClick()
             runOnIdle { lens.mode = Mode.AUTO }

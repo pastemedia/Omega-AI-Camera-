@@ -1,3 +1,39 @@
+# Luma 3.9 camera audit
+
+Reviewed the Android camera against version 3.8, commit `c52dbe2`. This update changes camera control, saving and interface behavior. It keeps the existing on-device models and processing defaults.
+
+## Findings and changes
+
+| Area | Finding | Change in 3.9 |
+| --- | --- | --- |
+| Focus and zoom | A temporary focus point could survive a change in framing. Zoom and exposure readouts could outlast the camera session. | Zoom, manual focus and leaving the app release temporary metering. Luma reads the controls back on resume and reopen. Late replies from older slider requests cannot undo newer choices. |
+| Shake and exposure | A gyro event could leave older steady samples eligible for automatic HDR or Night. Delayed metering callbacks could make an old exposure look recent. | Movement clears the steady history and framing tips. Luma checks the sensor timestamp where the camera shares Android’s elapsed-time clock. On other cameras it uses callback arrival time. |
+| HDR priority | Storing HDR On and then disabling enhanced copies or moving to an incompatible lens could suppress motion protection on single exposures. | The motion rule checks whether a bracket will actually run. Flash, manual exposure and device processing retain their priority. |
+| Camera access | A stream configuration failure could leave only a retry of the same setup. | Switch modes or lenses after a stream failure. The shutter stays disabled until a camera binds. A camera provider failure still requires a retry. |
+| Viewfinder and settings | Returning to zero exposure required a precise drag. Instructions and common controls competed for space. | Tap the EV reading to reset it without releasing focus. Mode controls come first. Short descriptions sit next to the switches. Camera tips expands on demand. |
+| CINE recording | A delayed start could show a red timer too early. Repeated frame callbacks could submit the same frame twice. | The timer distinguishes startup, recording and saving. Each input accepts increasing timestamps. A retired input cannot resume after its replacement delivers frames. Finalized recording handles close even after interruption. |
+| Photo storage | Empty files or interrupted copies could reach the gallery. One member of a RAW pair could finish late. | Copy each file from private storage while the gallery entry is pending. Reject empty sources and short reads. Close the output before publication and remove failed entries. Save a successful JPEG or DNG independently, including late arrivals. |
+
+## Verification
+
+- The debug APK built for Android 10 and newer. All **207 tests in 41 suites passed** with no skips. Coverage includes mock-camera interactions, simulated movement, camera setting persistence, paired-file failures, recording state, and processing model checks.
+- The offline decision viewer passed checks for 25 scenarios and 30 nodes at five simulated widths. The preview images use a [sample landscape](https://images.unsplash.com/photo-1470770841072-f978cf4d019e?w=1200&q=88) in place of camera input. The image stays outside the APK.
+- Android lint reported zero errors. Two warnings remain for the portrait-locked activity. Tablets, foldables and multi-window displays may show margins. Capture rotation follows the phone.
+- The APK passed signing and ZIP alignment checks. The package and signing certificate match the 3.8 evaluation build. All 16 bundled app assets matched the source. All 16 packaged 64-bit native libraries had ELF load segment alignment of at least 16 KiB. Runtime compatibility on a 16 KiB phone remains untested.
+- The package requests camera and optional microphone access. It has no internet permission. This is an evaluation build signed with the debug key.
+
+## Remaining device checks
+
+No physical Android camera was available. The automated results cover camera requests and simulated responses. They cannot establish optical sharpness, sensor exposure, real recording cadence or stabilization quality.
+
+1. Lock focus on a stationary subject, slide to change EV, then tap the EV value. Confirm the focus distance is steady. Zoom and confirm the lock releases. Repeat in CINE.
+2. Photograph an approaching subject with focus unlocked. Compare motion protection on and off in bright light and indoors. Check the original JPEG’s exposure time, ISO, fine detail and grain. Shake briefly in a dark scene and check that automatic stacking waits for a steady preview.
+3. Switch apps during zoom and after adjusting exposure. Check the readouts against framing and brightness on return. Try lens and mode recovery on phones with limited stream support.
+4. Record CINE and STD while walking and panning. Check startup, saving, frame cadence, audio sync, stabilization crop and interrupted recording. Test playback before and after switching lenses.
+5. Verify JPEG and DNG files in the gallery on a RAW-capable phone. Private staging needs temporary free space. Test interrupted writes in a controlled low-storage environment.
+
+---
+
 # Luma 3.1 camera audit
 
 Reviewed against Luma 3.0, commit `debda90`. The design goal was quicker, more predictable one-handed photography on Android, with familiar iPhone camera gestures. The review covers source, automated tests and simulated screens.

@@ -21,6 +21,20 @@ import java.nio.ByteOrder
 import java.util.concurrent.Executor
 import java.util.concurrent.atomic.AtomicBoolean
 
+/** SurfaceTexture can latch several frames at once, leaving callbacks for the same timestamp. */
+internal class CinemaFrameOrder {
+    private var current = 0L
+    private var lastTime = -1L
+
+    fun accept(input: Long, timeNs: Long): Boolean {
+        if (timeNs < 0L || input < current || (input == current && timeNs <= lastTime)) return false
+        // Switch only once a replacement produces a frame. A cancelled request may never do so.
+        current = input
+        lastTime = timeNs
+        return true
+    }
+}
+
 /** CameraX shares the graded stream between the viewfinder and the encoder. */
 internal class CinemaEffect(
     private val grade: CinemaGrade,
@@ -41,7 +55,9 @@ internal class CinemaEffect(
     // All EGL, model and surface state is confined to the render thread.
     private val gl = CinemaGl(soft != null)
     private val outputs = mutableMapOf<SurfaceOutput, EGLSurface>()
-    private val inputs = linkedSetOf<SurfaceTexture>()
+    private val inputs = mutableSetOf<SurfaceTexture>()
+    private var inputId = 0L
+    private val frameOrder = CinemaFrameOrder()
     private val cameraMatrix = FloatArray(16)
     private val transform = FloatArray(16)
     private var lastSample = -1L
@@ -68,7 +84,8 @@ internal class CinemaEffect(
             stream = SurfaceTexture(texture)
             stream.setDefaultBufferSize(size.width, size.height)
             surface = Surface(stream)
-            stream.setOnFrameAvailableListener({ frame(texture, size, it) }, handler)
+            val id = ++inputId
+            stream.setOnFrameAvailableListener({ frame(id, texture, size, it) }, handler)
             inputs.add(stream)
             request.provideSurface(surface, executor) {
                 inputs.remove(stream)
@@ -108,13 +125,13 @@ internal class CinemaEffect(
         output.close()
     }
 
-    private fun frame(texture: Int, size: Size, stream: SurfaceTexture) {
+    private fun frame(id: Long, texture: Int, size: Size, stream: SurfaceTexture) {
         if (stopping.get() || stream.isReleased) return
         try {
             stream.updateTexImage()
-            // Drain retiring streams without mixing their frames into a new input.
-            if (inputs.lastOrNull() !== stream || outputs.isEmpty()) return
             val time = stream.timestamp
+            // Drain retiring streams but never resume one if its replacement closes first.
+            if (!frameOrder.accept(id, time) || outputs.isEmpty()) return
             stream.getTransformMatrix(cameraMatrix)
             gl.bindInput(texture, size)
             if (lastSample < 0 || time < lastSample || time - lastSample >= 160_000_000L) {

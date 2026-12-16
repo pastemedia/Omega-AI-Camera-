@@ -126,9 +126,10 @@ class MainActivity: ComponentActivity() {
                     shutterKeys.clear()
                     lens.pauseCamera()
                 }
-                if (event == Lifecycle.Event.ON_RESUME &&
-                    checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-                    lens.video.audio = false
+                if (event == Lifecycle.Event.ON_RESUME) {
+                    lens.syncControls()
+                    if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED)
+                        lens.video.audio = false
                 }
             }
             lifecycle.addObserver(observer)

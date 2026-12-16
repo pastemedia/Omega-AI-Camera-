@@ -42,14 +42,23 @@ internal class SceneHistory {
         clearStreaks()
     }
 
-    fun update(scene: Scene, now: Long, direction: Int = 0, spacing: BracketSpacing? = null) {
+    /** Gyroscope events can interrupt a streak between samples without refreshing the preview. */
+    fun recordMotion(now: Long) {
+        if (fresh(now)) clearStreaks() else reset()
+        lastMotion = now
+    }
+
+    fun update(
+        scene: Scene, now: Long, direction: Int = 0, spacing: BracketSpacing? = null,
+        shaking: Boolean = false
+    ) {
         val previous = lastSample
         if (previous != null && now - previous !in 0L..FRESH_MS) reset()
-        if (previous == now && !scene.moving) return
+        val moving = scene.moving || shaking
+        if (previous == now && !moving) return
         lastSample = now
-        if (scene.moving) {
-            lastMotion = now
-            clearStreaks()
+        if (moving) {
+            recordMotion(now)
             return
         }
 

@@ -116,8 +116,8 @@ class FocusControlTest {
         assertEquals(waiting.copy(locked = true), focus.state)
         assertEquals(1, lens.actions.size)
         assertEquals(0, lens.cancellations)
-        focus.unlock()
-        focus.unlock()
+        focus.reset()
+        focus.reset()
         assertNull(focus.state)
         assertEquals(1, lens.cancellations)
         assertTrue(errors.isEmpty())
@@ -137,7 +137,7 @@ class FocusControlTest {
 
     @Test fun staleCallbacksAtSamePointCannotConfirmOrCancelNewLock() {
         lock()
-        focus.unlock()
+        focus.reset()
         lock()
         focus.reset()
         val next = LensStub()
@@ -172,6 +172,21 @@ class FocusControlTest {
         advance(7_000)
         assertEquals(4, lens.cancellations)
         assertEquals(4, errors.size)
+    }
+
+    @Test fun reframingReleasesTemporaryTapButMotionLeavesItAlone() {
+        focus.meter(lens.camera, point, manual = true, moving = false)
+        focus.resumeTracking()
+        assertEquals(0, lens.cancellations)
+        focus.reset()
+        focus.reset()
+        assertEquals(1, lens.cancellations)
+        focus.meter(lens.camera, point, manual = true, moving = true)
+        lock()
+        lens.reply(true)
+        focus.reset()
+        assertEquals(2, lens.cancellations)
+        assertNull(focus.state)
     }
 
     @Test fun motionReleasesOnlyAutomaticFaceFocus() {

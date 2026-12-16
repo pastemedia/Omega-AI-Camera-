@@ -46,21 +46,31 @@ internal fun shorterExposure(
     return MotionShutter(time, (product / time).roundToInt().coerceAtMost(maxIso))
 }
 
+// Only REALTIME sensor timestamps share the elapsedRealtime clock. A queued
+// callback must not give an old measurement another 250 ms of validity.
+internal fun meterTimeMs(realtime: Boolean, sensorNs: Long?, receivedMs: Long): Long? {
+    if (!realtime) return receivedMs
+    if (sensorNs == null || sensorNs <= 0L) return null
+    return (sensorNs / 1_000_000L).takeIf { it <= receivedMs }
+}
+
 /** One per binding. Consume only settled automatic preview results, never a prior manual shot. */
 internal class MotionMeter : CameraCaptureSession.CaptureCallback() {
+    @Volatile var realtime: Boolean? = null
     @Volatile var reading: MeteredExposure? = null
         private set
 
     override fun onCaptureCompleted(session: CameraCaptureSession, request: R, result: TotalCaptureResult) {
         val time = result[ResultKey.SENSOR_EXPOSURE_TIME]
         val iso = result[ResultKey.SENSOR_SENSITIVITY]
-        reading = if (time != null && iso != null &&
+        val measuredAt = meterTimeMs(realtime ?: return, result[ResultKey.SENSOR_TIMESTAMP], SystemClock.elapsedRealtime())
+        reading = if (time != null && iso != null && measuredAt != null &&
             result[ResultKey.CONTROL_CAPTURE_INTENT] == R.CONTROL_CAPTURE_INTENT_PREVIEW &&
             result[ResultKey.CONTROL_AE_MODE] == R.CONTROL_AE_MODE_ON &&
             result[ResultKey.CONTROL_AE_STATE] == ResultKey.CONTROL_AE_STATE_CONVERGED &&
             (result[ResultKey.CONTROL_AE_EXPOSURE_COMPENSATION] ?: 0) == 0 &&
             (result[ResultKey.CONTROL_POST_RAW_SENSITIVITY_BOOST] ?: 100) == 100)
-            MeteredExposure(time, iso, SystemClock.elapsedRealtime()) else null
+            MeteredExposure(time, iso, measuredAt) else null
     }
 }
 
@@ -100,7 +110,11 @@ internal class PhotoMotion(camera: Camera, info: Camera2CameraInfo, val meter: M
     private var fast = false
     private var manual = false
 
-    init { if (optical) submit(null) }
+    init {
+        meter.realtime = info.getCameraCharacteristic(C.SENSOR_INFO_TIMESTAMP_SOURCE) ==
+            C.SENSOR_INFO_TIMESTAMP_SOURCE_REALTIME
+        if (optical) submit(null)
+    }
 
     private fun submit(shutter: MotionShutter?): ListenableFuture<Void>? = try {
         val options = CaptureRequestOptions.Builder()

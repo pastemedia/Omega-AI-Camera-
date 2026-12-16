@@ -133,9 +133,11 @@ fun CameraScreen(
     var countdown by remember { mutableStateOf(false) }
     val cam = l.camera
     val video = l.mode == Mode.VIDEO
-    val ready = active && cam != null && !l.busy && !l.video.stopping && !countdown && overlay == null
-    // An unsupported video stream must never strand the user in video mode.
-    val canSelect = !l.video.active && (ready || (video && active && l.error.isNotEmpty() && overlay == null))
+    val available = active && !l.busy && !l.video.stopping && !countdown && overlay == null
+    val ready = available && cam != null
+    val failure = l.error
+    // Even when one stream cannot start, another mode or lens may work.
+    val canSelect = available && !l.video.active && (cam != null || failure == CameraFailure.STREAM)
     val haptics = LocalHapticFeedback.current
     val take by rememberUpdatedState(shoot)
     val trigger: () -> Unit = {
@@ -198,12 +200,15 @@ fun CameraScreen(
                     viewfinder()
                     if (cam != null) {
                         FinderOverlay(l, guides, level, ready, blurOpen, left, ::select)
-                    } else if(l.error.isEmpty()) {
+                    } else if(failure == null) {
                         CircularProgressIndicator(Modifier.align(Alignment.Center), color=Color.White, strokeWidth=2.dp)
                     } else {
                         Column(Modifier.align(Alignment.Center),horizontalAlignment=Alignment.CenterHorizontally) {
-                            Text(l.error)
-                            TextButton(onClick=l::open) { Text("Try again",color=gold) }
+                            Text(failure.message)
+                            if (failure == CameraFailure.STREAM)
+                                Text(if (l.flipAvailable) "Try another mode or lens" else "Try another mode",
+                                    color=Color.LightGray, fontSize=14.sp)
+                            TextButton(onClick=l::open, enabled=available) { Text("Try again",color=gold) }
                         }
                     }
                 }
@@ -219,7 +224,7 @@ fun CameraScreen(
                 }
             }
             if (!video) ModeStrip(l.mode,canSelect,::select)
-            CaptureRow(l,ready,countdown,compact,{ overlay=Overlay.REVIEW },trigger) {
+            CaptureRow(l,ready,canSelect,countdown,compact,{ overlay=Overlay.REVIEW },trigger) {
                 if (!l.video.active && !l.busy) {
                     haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                     l.front=!l.front
@@ -267,7 +272,8 @@ private fun BoxScope.FinderOverlay(
     val latestMode by rememberUpdatedState(select)
     val haptics = LocalHapticFeedback.current
     val lock = l.focusLock
-    var tap by remember(cam) { mutableStateOf<Offset?>(null) }
+    var tap by remember(cam, l.mode, l.distance) { mutableStateOf<Offset?>(null) }
+    LaunchedEffect(l.zoom) { tap = null }
     var tick by remember(cam) { mutableIntStateOf(0) }
     var dragging by remember(cam) { mutableStateOf(false) }
     LaunchedEffect(tick, ready, dragging) {
@@ -275,18 +281,6 @@ private fun BoxScope.FinderOverlay(
         if (ready) delay(3200)
         tap = null
     }
-    fun adjust(index: Int) {
-        val next = limits.clamp(index)
-        if (l.busy || l.ev == next) return
-        l.reframeVideo()
-        l.ev = next
-        val response = cam.cameraControl.setExposureCompensationIndex(next)
-        response.addListener({
-            if (l.camera === cam && l.ev == next && runCatching { response.get() }.isFailure)
-                l.ev = cam.cameraInfo.exposureState.exposureCompensationIndex
-        }, l.activity.mainExecutor)
-    }
-    val lastAdjust by rememberUpdatedState(::adjust)
     fun tapAt(point: Offset) {
         if (l.focusLock != null) {
             l.unlockFocus()
@@ -321,7 +315,7 @@ private fun BoxScope.FinderOverlay(
             stateDescription = if (focusState == null) ev else "$focusState, $ev"
             progressBarRangeInfo = ProgressBarRangeInfo(l.ev.toFloat(),limits.lower.toFloat()..limits.upper.toFloat(),
                 (limits.upper - limits.lower - 1).coerceAtLeast(0))
-            setProgress { adjust(it.roundToInt()); true }
+            setProgress { l.adjustExposure(it.roundToInt()); true }
         }
         if (ready && (lock != null || l.distance < 0f)) onClick(action) {
             tapAt(Offset(l.view.width / 2f,l.view.height / 2f))
@@ -331,7 +325,7 @@ private fun BoxScope.FinderOverlay(
             lockAt(Offset(l.view.width / 2f,l.view.height / 2f))
             true
         }
-    }.pointerInput(cam,ready,supportsEv) {
+    }.pointerInput(cam,ready,supportsEv,l.mode,l.distance) {
         if (!ready) return@pointerInput
         var initial = 0
         finderGestures(
@@ -347,7 +341,7 @@ private fun BoxScope.FinderOverlay(
                     if (!dragging) initial = l.ev
                     dragging = true
                     if (tap == null && l.focusLock == null) tap = point
-                    lastAdjust(initial + (fraction * (limits.upper - limits.lower)).roundToInt())
+                    l.adjustExposure(initial + (fraction * (limits.upper - limits.lower)).roundToInt())
                     tick++
                 }
             },
@@ -363,10 +357,10 @@ private fun BoxScope.FinderOverlay(
                 .joinToString("  ·  ")
     } else {
         val plan = l.previewPlan
-        if (plan[Skill.COACH] && ready && tap == null && lock == null)
+        if (plan[Skill.COACH] && !plan.input.scene.motion && ready && tap == null && lock == null)
             CoachOverlay(l.coach, if (guides.horizon) 0f else level)
         val hint = when {
-            lock != null -> ""
+            lock != null || plan.input.scene.motion -> ""
             plan[Skill.EXPOSURE] && ready && tap == null && !dragging -> plan.reason(Skill.EXPOSURE)
             plan.frames > 1 || plan[Skill.DEVICE] -> ""
             else -> l.scene?.hint(l.mode).orEmpty()
@@ -390,9 +384,17 @@ private fun BoxScope.FinderOverlay(
         Column(Modifier.align(Alignment.TopCenter).padding(top=top),
             horizontalAlignment=Alignment.CenterHorizontally) {
             if (lock != null) FocusBadge(lock.locked,ready,l::unlockFocus)
-            if (status.isNotEmpty()) Text(status,
-                Modifier.background(panel, RoundedCornerShape(8.dp)).padding(horizontal=10.dp,vertical=5.dp),
-                color=gold,fontSize=12.sp,lineHeight=15.sp,fontWeight=FontWeight.SemiBold)
+            if (status.isNotEmpty()) {
+                val reset = evLabel.isNotEmpty() && l.ev != 0 && ready && !dragging
+                val target = if (reset) Modifier.clip(CircleShape).clickable(
+                    role=Role.Button, onClickLabel="Reset exposure") { l.adjustExposure(0) }
+                    .sizeIn(minHeight=48.dp, minWidth=48.dp) else Modifier
+                Box(target, contentAlignment=Alignment.Center) {
+                    Text(if (reset) "$status  ×" else status,
+                        Modifier.background(panel, RoundedCornerShape(8.dp)).padding(horizontal=10.dp,vertical=5.dp),
+                        color=gold,fontSize=12.sp,lineHeight=15.sp,fontWeight=FontWeight.SemiBold)
+                }
+            }
         }
     }
     if (left > 0) {

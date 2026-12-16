@@ -26,8 +26,8 @@ internal class FocusControl(private val main: Executor, private val message: (St
     var state by mutableStateOf<FocusLock?>(null)
         private set
     private val handler = Handler(Looper.getMainLooper())
-    private var heldBy: CameraControl? = null
-    private var faceMeter: CameraControl? = null
+    private var active: CameraControl? = null
+    private var automatic = false
     private val timeout = Runnable { if (state?.locked == false) failed() }
 
     fun lock(camera: Camera, point: MeteringPoint, x: Float, y: Float) {
@@ -38,9 +38,9 @@ internal class FocusControl(private val main: Executor, private val message: (St
             message("Focus lock unavailable here. Try another point or lens.")
             return
         }
-        faceMeter = null
+        automatic = false
         val control = camera.cameraControl
-        heldBy = control
+        active = control
         val pending = FocusLock(x, y, false)
         state = pending
         val future = try {
@@ -62,15 +62,16 @@ internal class FocusControl(private val main: Executor, private val message: (St
     }
 
     private fun failed() {
-        unlock()
+        reset()
         message("Couldn’t lock focus. Try a brighter edge on the subject.")
     }
 
-    fun unlock() {
+    fun reset() {
         handler.removeCallbacks(timeout)
         state = null
-        val control = heldBy ?: return
-        heldBy = null
+        automatic = false
+        val control = active ?: return
+        active = null
         runCatching { control.cancelFocusAndMetering() }
     }
 
@@ -83,20 +84,14 @@ internal class FocusControl(private val main: Executor, private val message: (St
             if (camera.cameraInfo.isFocusMeteringSupported(action)) {
                 val control = camera.cameraControl
                 control.startFocusAndMetering(action)
-                faceMeter = if (manual) null else control
+                active = control
+                automatic = !manual
             }
         }
     }
 
     // A moving subject may already be at another distance. Release only automatic face AF.
     fun resumeTracking() {
-        val control = faceMeter ?: return
-        faceMeter = null
-        runCatching { control.cancelFocusAndMetering() }
-    }
-
-    fun reset() {
-        unlock()
-        resumeTracking()
+        if (automatic) reset()
     }
 }

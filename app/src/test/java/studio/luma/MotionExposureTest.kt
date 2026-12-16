@@ -41,6 +41,16 @@ class MotionExposureTest {
         }
     }
 
+    @Test fun onlyCompareSensorTimestampsFromTheRealtimeClock() {
+        val old = meterTimeMs(true, 670_123_456L, 990L)!!
+        assertEquals(670L, old)
+        assertNull(shorterExposure(metered.copy(atMs=old), 1000L, speeds, iso, 1f, true))
+        assertEquals(990L, meterTimeMs(false, 670_123_456L, 990L))
+        assertEquals(990L, meterTimeMs(false, null, 990L))
+        assertNull(meterTimeMs(true, null, 990L))
+        assertNull(meterTimeMs(true, 1_500_000_000L, 990L))
+    }
+
     @Test fun noOverrideWithMissingHardwareStaleOrInvalidMeterOrInadequateHeadroom() {
         for (invalid in listOf(null, metered.copy(atMs=749), metered.copy(atMs=1001),
             metered.copy(timeNs=0), metered.copy(timeNs=200_000_000), metered.copy(iso=49))) {
@@ -58,7 +68,7 @@ class MotionExposureTest {
             assertEquals(mode == Mode.AUTO || mode == Mode.PORTRAIT,p[MOTION])
             assertFalse(p[METER])
         }
-        for (i in listOf(input.copy(device=true),input.copy(flash=true),input.copy(hdr=HdrMode.ON),
+        for (i in listOf(input.copy(device=true),input.copy(flash=true),
             input.copy(baseEv=2),input.copy(supportsMotionShutter=false),input.copy(scene=SceneEvidence()))) {
             assertFalse(CapturePlan.evaluate(i)[MOTION])
         }
@@ -71,6 +81,23 @@ class MotionExposureTest {
         val notes = locked.afterFusion(0).notes("Saved")
         assertTrue(notes.any { it.title == "Focus" && "locked" in it.detail })
         assertTrue(notes.any { "1/250" in it.detail && "ISO 800" in it.detail })
+    }
+
+    @Test fun forcedHdrOnlyDisablesMotionProtectionWhenItCanTakeABracket() {
+        val forced = input.copy(hdr=HdrMode.ON, evRange=-6..6, evStep=1f/3f)
+        val bracket = CapturePlan.evaluate(forced)
+        assertTrue(bracket[HDR])
+        assertFalse(bracket[MOTION])
+        assertTrue(HDR in bracket.decisions.single { it.skill == MOTION }.parents)
+
+        for (single in listOf(forced.copy(enhance=false), forced.copy(evRange=0..0),
+            forced.copy(evStep=0f), forced.copy(evRange=-1..1))) {
+            val plan = CapturePlan.evaluate(single)
+            assertEquals(1, plan.frames)
+            assertFalse(plan[HDR])
+            assertTrue(plan[MOTION])
+            assertFalse(CapturePlan.evaluate(single.copy(flash=true))[MOTION])
+        }
     }
 
     @Test fun gyroVetoesAutomaticBurstsBetweenFramesAndKeepsManualModes() {

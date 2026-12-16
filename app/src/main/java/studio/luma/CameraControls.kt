@@ -209,7 +209,7 @@ private fun ModeLabels(mode: Mode, enabled: Boolean, select: (Mode) -> Unit, gap
 
 @Composable
 internal fun CaptureRow(
-    lens: Lens, ready: Boolean, counting: Boolean, compact: Boolean, onReview: () -> Unit,
+    lens: Lens, ready: Boolean, canSelect: Boolean, counting: Boolean, compact: Boolean, onReview: () -> Unit,
     trigger: () -> Unit, flip: () -> Unit
 ) {
     val press = remember { MutableInteractionSource() }
@@ -251,7 +251,7 @@ internal fun CaptureRow(
         }
         if (!recording) Box(Modifier.align(Alignment.CenterEnd).size(52.dp).background(Color(0xff282829),CircleShape),
             contentAlignment=Alignment.Center) {
-            ActionIcon("Switch camera",ready && lens.flipAvailable,flip) {
+            ActionIcon("Switch camera",canSelect && lens.flipAvailable,flip) {
                 Glyph(CameraIcon.FLIP, modifier = Modifier.size(31.dp).rotate(rotation))
             }
         }

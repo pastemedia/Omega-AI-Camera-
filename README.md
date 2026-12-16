@@ -1,4 +1,4 @@
-# Luma AI Camera 3.8
+# Luma AI Camera 3.9
 
 | Credit | Details |
 | --- | --- |
@@ -10,7 +10,16 @@ Luma is a photo and video camera for Android 10 or newer. Open **About Luma** on
 
 ## Install
 
-Open `Luma-3.8-debug.apk` on the phone and select **Install** or **Update**. If Android asks, allow installs from that file manager temporarily and disable the permission afterwards. This is a debug build for evaluation. Developers can also use `adb install -r Luma-3.8-debug.apk`. The package name is `studio.luma.camera`. Locally rebuilt APKs may use a different signing key.
+Open `Luma-3.9-debug.apk` on the phone and select **Install** or **Update**. If Android asks, allow installs from that file manager temporarily and disable the permission afterwards. This is a debug build for evaluation. Developers can also use `adb install -r Luma-3.9-debug.apk`. The package name is `studio.luma.camera`. Locally rebuilt APKs may use a different signing key.
+
+## Changes in 3.9
+
+- **Camera settings** opens with the current mode’s controls. Look under **Camera tips** for gestures. Tap a nonzero EV reading to return to zero without releasing AF LOCK.
+- If a stream fails to start, switch modes or lenses, or tap **Try again**. After returning to the app, the zoom and exposure readouts follow the camera.
+- Movement interrupts automatic burst decisions and framing suggestions. A saved HDR preference only blocks motion protection when the bracket can run.
+- Luma finishes each JPEG or DNG write before making it visible in the gallery. If one file in a pair fails, the other can still be saved.
+
+See the [3.9 audit](AUDIT.md) for test coverage and remaining hardware checks.
 
 ## Focus and motion
 
@@ -35,7 +44,7 @@ The [Soft light training report](training/soft/README.md) describes the 19,728 t
 
 1. Tap **Video** beside **Photo**. **CINE** starts on when supported. It adds a soft film curve, slightly cooler shadows, warm highlights and learned smoothing of exposure and colour changes. The preview and saved clip use the same effect. Tap **CINE** to switch to **STD** for the phone’s usual SDR processing.
 2. Sound starts off. Tap the microphone before recording to opt in and grant microphone access. A crossed-out microphone means silent video.
-3. Tap the red button or press a volume key to start and stop. Check the time counter. During the take you can tap to focus, slide vertically for exposure or pinch to zoom. The model lets the camera settle after deliberate adjustments. Choose the lens, grade and audio before starting. Back or leaving the camera stops recording.
+3. Tap the red button or press a volume key to start and stop. Wait for the red time counter. **Starting…** means the recorder is preparing. **Saving…** means the clip is being finalized. During the take you can tap to focus, slide vertically for exposure or pinch to zoom. The model lets the camera settle after deliberate adjustments. Choose the lens, grade and audio before starting. Back or leaving the camera stops recording.
 4. Tap the play thumbnail to open your latest clip in an installed video player. Each take saves **one MP4** under **Movies/Luma**. The CINE look is baked into the recording. Choose STD if you want an ungraded source for editing later.
 
 Luma prefers 1080p and negotiates an available resolution. CINE requests fixed 24 fps and STD requests fixed 30 fps where advertised. Both try stabilization, shared with the preview where supported. The badges show camera requests. The camera can vary cadence and stabilization. A compatibility retry removes both requests. Unsupported processing falls back to STD with a message. If processing fails during a take, check the interrupted clip before recording again. These modes produce SDR video. There is no log, RAW or HDR video output.
@@ -90,7 +99,7 @@ With **Soft light** off, Luma uses the earlier [photo denoiser](training/README.
 The viewfinder has a fixed shutter, a centered mode strip and a row of zoom stops based on the lens range. The automatic camera mode is now called **Photo**. Read the [UI and performance audit](AUDIT.md) for implementation details and remaining device checks.
 
 - Swipe left or right across the preview or the mode strip. Tap a visible mode to go there directly.
-- Tap to focus. Hold to lock focus and tap to release. Slide vertically in the viewfinder to change exposure where supported. A yellow square and sun show the focus point and exposure adjustment. Pinch to zoom or tap a zoom ratio.
+- Tap to focus. Hold to lock focus and tap to release. Slide vertically in the viewfinder to change exposure where supported. A yellow square and sun show the focus point and exposure adjustment. Tap the EV reading to reset exposure. Pinch to zoom or tap a zoom ratio.
 - Press either volume button once to shoot. Tap the timer to cycle through 3 seconds, 10 seconds and off. To cancel the countdown, tap the square stop button or press Back. Leaving the camera cancels it as well.
 - Tap the sliders at the upper right for settings. The app remembers selected guides, processing preferences and supported RAW settings. Flash and self-timer choices are temporary.
 - Tap the last photo, then pinch or double-tap to zoom. Drag to pan, tap once to hide the controls, or switch versions to inspect the same area.
@@ -113,7 +122,7 @@ Keep the phone still through the bracket. Luma takes the normal JPEG first. Auto
 
 ## Take a photo
 
-Tap **Allow camera**, then swipe across the preview or tap a mode label. Tap a subject to focus where supported. Face metering in Photo and Portrait pauses for six seconds after a tap. Tap the white shutter to capture.
+Tap **Allow camera**, then swipe across the preview or tap a mode label. Tap a subject to focus where supported. Face metering in Photo and Portrait pauses for up to six seconds after a tap. Zooming cancels that temporary focus point. Tap the white shutter to capture.
 
 - **Photo** prefers device HDR where available. Turn off Device HDR for flash. To keep enhancement to one frame, also turn off Luma HDR and Auto Night. Standard Photo mode requests a fixed 30 fps exposure range during movement on compatible cameras. The hardware may override this request.
 - **Night** prefers the phone’s Night extension. To try Luma’s three-frame processing, turn off **Use device Night mode** if available. Hold steady through all three shots. Luma aligns up to two additional JPEGs to the first, rejects large differences and reduces blending on moving subjects. It keeps the first JPEG and saves a processed copy. If no other frame aligns, Luma processes one exposure. The on-screen message reports how many frames were used.

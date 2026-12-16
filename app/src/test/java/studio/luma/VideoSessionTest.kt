@@ -22,6 +22,26 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
 class VideoSessionTest {
+    @Test fun coalescedCallbacksDoNotSendDuplicateOrBackwardsFramesToTheEncoder() {
+        val order = CinemaFrameOrder()
+        assertTrue(order.accept(1, 100))
+        assertFalse(order.accept(1, 100))
+        assertFalse(order.accept(1, 98))
+        assertTrue(order.accept(1, 120))
+    }
+
+    @Test fun newInputCanRestartItsClockButRetiredInputsNeverTakeOverAgain() {
+        val order = CinemaFrameOrder()
+        assertTrue(order.accept(1, 300))
+        // Input 2 was cancelled without a usable frame. Keep input 1 until 3 actually arrives.
+        assertFalse(order.accept(2, -1))
+        assertTrue(order.accept(1, 320))
+        assertTrue(order.accept(3, 10))
+        assertFalse(order.accept(1, 350))
+        assertFalse(order.accept(2, 360))
+        assertTrue(order.accept(3, 30))
+    }
+
     @Test fun variableRangesDoNotImplyFixedVideoCadence() {
         val other = setOf(Range(15, 30), Range(24, 60), Range(15, 24), Range(60, 60))
         for (cine in listOf(false, true)) {
@@ -131,18 +151,21 @@ class VideoSessionTest {
         shadowOf(RuntimeEnvironment.getApplication()).denyPermissions(Manifest.permission.RECORD_AUDIO)
         video.toggle(Surface.ROTATION_90)
         assertFalse(video.active)
+        assertFalse(video.starting)
         assertFalse(video.audio)
         assertTrue(messages.single().contains("Microphone"))
         video.toggle(Surface.ROTATION_270)
         assertEquals(Surface.ROTATION_270, capture.targetRotation)
         assertTrue(video.active)
+        assertTrue(video.starting)
         var retries = 0
         video.stopThen { retries++ }
         video.stop()
         assertTrue(video.active && video.stopping)
+        assertFalse(video.starting)
         assertEquals(0, retries)
         shadowOf(Looper.getMainLooper()).idle()
-        assertFalse(video.active || video.stopping)
+        assertFalse(video.active || video.stopping || video.starting)
         assertEquals(1, retries)
         assertNull(video.latest)
         assertTrue(messages.last().contains("too short"))

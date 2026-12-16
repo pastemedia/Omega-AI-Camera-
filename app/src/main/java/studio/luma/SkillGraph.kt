@@ -36,8 +36,8 @@ internal data class CaptureInputs(
 internal enum class Skill(val label: String) {
     STEADY("Stable preview"), DARK("Low light"), CONTRAST("Backlight"), FACE("Recent face"),
     DEVICE("Device processing"), RAW("RAW + JPEG"), SOFTWARE("Luma processing"), FLASH("Flash"),
-    MOTION("Motion protection"), METER("Face metering"), COACH("Framing coach"),
-    HDR("HDR bracket"), SPACING("HDR spacing"), NIGHT("Night stack"), EXPOSURE("Exposure advice"), MERGED("Frames combined"), MASK("Person mask"), DEPTH("AI depth"),
+    METER("Face metering"), COACH("Framing coach"), HDR("HDR bracket"), MOTION("Motion protection"),
+    SPACING("HDR spacing"), NIGHT("Night stack"), EXPOSURE("Exposure advice"), MERGED("Frames combined"), MASK("Person mask"), DEPTH("AI depth"),
     SOFT("Soft light"), TONE("Tone mapping"), DENOISE("AI noise reduction"), DEVELOP("DNG development"),
     EDITS("Edit copy"), CHECK_FACES("Check saved frame"), PHOTO_FACE("Face in photo"),
     RETOUCH("Face retouch"), BALANCE("Auto balance"), STYLE("Photo style"), AUTO_FILTER("Auto filter"), FILTER("Colour filter")
@@ -144,15 +144,6 @@ internal class CapturePlan private constructor(
                 else -> null
             }
         }
-        rule(MOTION, "Recent movement calls for shorter exposures where light and hardware allow.") {
-            when {
-                active(DEVICE) || !(photo || portrait) || editing -> "The active mode controls exposure."
-                active(FLASH) || (photo && c.hdr == HdrMode.ON) -> "Flash or forced HDR has priority."
-                !c.supportsFastAe && !(c.supportsMotionShutter && c.baseEv == 0) -> "Faster exposure is unavailable."
-                !s.fresh || !s.motion -> "No recent movement calls for a faster exposure."
-                else -> null
-            }
-        }
         rule(METER, "Allow face metering when the subject changes position.") {
             when {
                 !active(FACE) || !(photo || portrait) -> "No eligible face target."
@@ -177,6 +168,16 @@ internal class CapturePlan private constructor(
                 candidates.isEmpty() -> "This exposure setting leaves no usable bracket."
                 c.hdr == HdrMode.ON -> null
                 !contrast -> if (s.motion) "Movement could cause double edges." else reason(CONTRAST)
+                else -> null
+            }
+        }
+        rule(MOTION, "Recent movement calls for shorter exposures where light and hardware allow.") {
+            when {
+                active(DEVICE) || !(photo || portrait) || editing -> "The active mode controls exposure."
+                active(FLASH) -> "Flash has priority."
+                active(HDR) -> "The HDR bracket has priority."
+                !c.supportsFastAe && !(c.supportsMotionShutter && c.baseEv == 0) -> "Faster exposure is unavailable."
+                !s.fresh || !s.motion -> "No recent movement calls for a faster exposure."
                 else -> null
             }
         }

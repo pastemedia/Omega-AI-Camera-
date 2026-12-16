@@ -16,10 +16,10 @@ import kotlin.math.*
 data class Shot(val original: Uri, val result: Uri, val message: String, val raw: Uri? = null, val label: String = "Enhanced",
     val decisions: List<CaptureNote> = emptyList())
 
-internal fun ContentResolver.publish(name: String, write: (OutputStream) -> Unit): Uri {
+internal fun ContentResolver.publish(name: String, raw: Boolean = false, write: (OutputStream) -> Unit): Uri {
     val values = ContentValues().apply {
-        put(Media.DISPLAY_NAME, "$name.jpg")
-        put(Media.MIME_TYPE, "image/jpeg")
+        put(Media.DISPLAY_NAME, if (raw) "$name.dng" else "$name.jpg")
+        put(Media.MIME_TYPE, if (raw) "image/x-adobe-dng" else "image/jpeg")
         put(Media.RELATIVE_PATH, "DCIM/Luma")
         put(Media.IS_PENDING, 1)
     }
@@ -31,8 +31,23 @@ internal fun ContentResolver.publish(name: String, write: (OutputStream) -> Unit
         check(update(uri, values, null, null) == 1)
         return uri
     } catch (e: Throwable) {
-        delete(uri, null, null)
+        // Preserve the write failure even if the media provider becomes unavailable.
+        try {
+            delete(uri, null, null)
+        } catch (cleanup: RuntimeException) {
+            e.addSuppressed(cleanup)
+        }
         throw e
+    }
+}
+
+/** CameraX delivers a complete file. Do not publish an empty or truncated read. */
+internal fun ContentResolver.publishCameraFile(name: String, file: File, raw: Boolean = false): Uri {
+    val expected = file.length()
+    if (expected <= 0) throw IOException("Camera output is missing or empty")
+    return publish(name, raw) { out ->
+        val copied = file.inputStream().use { it.copyTo(out, 64 * 1024) }
+        if (copied != expected) throw IOException("Camera output changed while saving")
     }
 }
 
@@ -84,7 +99,7 @@ internal fun savePhoto(
     val night = plan[Skill.NIGHT]
     val resolver = context.contentResolver
     val name = "Luma_${System.currentTimeMillis()}"
-    val original = resolver.publish(name + "_original") { out -> file.inputStream().use { it.copyTo(out) } }
+    val original = resolver.publishCameraFile(name + "_original", file)
     if (!plan.makeCopy) return Shot(original, original, "Saved", decisions = plan.notes("Camera JPEG saved."))
     return runCatching {
         val bitmap = workingBitmap(imageSource(file), extras.isNotEmpty())

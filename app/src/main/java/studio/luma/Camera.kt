@@ -20,6 +20,10 @@ import java.util.concurrent.Executors
 import kotlin.math.*
 
 private val worker = Executors.newSingleThreadExecutor()
+internal enum class CameraFailure(val message: String) {
+    UNAVAILABLE("Camera unavailable"),
+    STREAM("Unable to start this camera")
+}
 val wbNames = mapOf(1 to "Auto", 2 to "Tungsten", 3 to "Fluorescent", 5 to "Daylight", 6 to "Cloudy", 8 to "Shade")
 
 @androidx.annotation.OptIn(ExperimentalCamera2Interop::class)
@@ -55,7 +59,7 @@ class Lens(val activity: MainActivity) {
     var front by mutableStateOf(false)
     var flipAvailable by mutableStateOf(false)
     var busy by mutableStateOf(false)
-    var error by mutableStateOf("")
+    internal var error by mutableStateOf<CameraFailure?>(null)
     var shot by mutableStateOf<Shot?>(null)
     var deviceProcessing by mutableStateOf(false)
         private set
@@ -157,13 +161,17 @@ class Lens(val activity: MainActivity) {
     internal val focusLock get() = autofocus.state
     internal var lensHasAf by mutableStateOf(false)
     internal val canLockFocus get() = lensHasAf && distance < 0f
-    private var cancelFocusWatch: (() -> Unit)? = null
+    private var cancelCameraWatch: (() -> Unit)? = null
     private val shake = ShakeMonitor(activity) { moving ->
         shaking = moving
         if (!busy && !analysisPaused && !closed && camera != null) {
-            if (moving) autofocus.resumeTracking()
-            val current = history.snapshot(SystemClock.elapsedRealtime()).withShake(moving)
-            photoMotion?.followMotion(plan(current, tapPriority)[Skill.MOTION])
+            val now = SystemClock.elapsedRealtime()
+            if (moving) {
+                history.recordMotion(now)
+                resumeTracking()
+            }
+            evidence = history.snapshot(now)
+            photoMotion?.followMotion(previewPlan[Skill.MOTION])
         }
     }
 
@@ -173,11 +181,19 @@ class Lens(val activity: MainActivity) {
 
     internal fun pauseCamera() {
         analysisPaused = true
-        autofocus.reset()
-        manualUntil = 0L
-        tapPriority = false
+        cancelControlChanges()
+        resetFocus()
         photoMotion?.pause()
         video.stop()
+    }
+
+    // CameraX resets zoom and exposure when a camera becomes inactive. A brief
+    // interruption can leave both unchanged, so read back the actual controls.
+    internal fun syncControls() {
+        val info = camera?.cameraInfo ?: return
+        if (closed || busy) return
+        if (!zoomPending) zoom = info.zoomState.value?.zoomRatio ?: 1f
+        ev = info.exposureState.exposureCompensationIndex
     }
 
     init {
@@ -198,7 +214,7 @@ class Lens(val activity: MainActivity) {
     fun open() {
         if (closed || busy || video.active || activity.isDestroyed) return
         val id = ++session
-        error = ""
+        error = null
         val future = ProcessCameraProvider.getInstance(activity)
         future.addListener(ready@{
             if (closed || session != id || activity.isDestroyed) return@ready
@@ -214,7 +230,7 @@ class Lens(val activity: MainActivity) {
                     extensions = runCatching { ext.get() }.getOrNull()
                     bind()
                 },main)
-            }.onFailure { error = "Camera unavailable" }
+            }.onFailure { error = CameraFailure.UNAVAILABLE }
         },main)
     }
 
@@ -228,12 +244,10 @@ class Lens(val activity: MainActivity) {
         if (mode == Mode.PRO) {
             camera?.let { Camera2CameraControl.from(it.cameraControl).clearCaptureRequestOptions() }
         }
-        manualUntil = 0L
-        tapPriority = false
         mode = target
         camera = null
         capture = null
-        error = ""
+        error = null
         ev = 0
         flash = false
         iso = 0
@@ -292,11 +306,10 @@ class Lens(val activity: MainActivity) {
             speedRange = if (manual) info.getCameraCharacteristic(C.SENSOR_INFO_EXPOSURE_TIME_RANGE) else null
             near = info.getCameraCharacteristic(C.LENS_INFO_MINIMUM_FOCUS_DISTANCE) ?: 0f
             whites = info.getCameraCharacteristic(C.CONTROL_AWB_AVAILABLE_MODES)?.filter { it in wbNames }.orEmpty()
-            zoom = cam.cameraInfo.zoomState.value?.zoomRatio ?: 1f
             deviceProcessing = enabled
             camera = cam
             capture = image
-            watchFocus(cam)
+            watchCamera(cam)
             monitorShake()
         }
         fun bindStreams(enabled: Boolean, withMotion: Boolean = !enabled && protect) {
@@ -335,7 +348,7 @@ class Lens(val activity: MainActivity) {
             camera = null
             capture = null
             android.util.Log.e("Luma","Binding camera",it)
-            error = "Unable to start camera"
+            error = CameraFailure.STREAM
         }
     }
 
@@ -389,9 +402,8 @@ class Lens(val activity: MainActivity) {
             val cam = p.bindToLifecycle(activity, selector, group.build())
             video.bound(preview)
             video.graded = grade != null
-            zoom = cam.cameraInfo.zoomState.value?.zoomRatio ?: 1f
             camera = cam
-            watchFocus(cam)
+            watchCamera(cam)
             // Session configuration can fail after bindToLifecycle returns. Leave
             // recoverable camera access errors to CameraX's own reopen policy.
             val state = cam.cameraInfo.cameraState
@@ -432,17 +444,17 @@ class Lens(val activity: MainActivity) {
     }
 
     private fun releaseBinding() {
-        cancelFocusWatch?.invoke()
-        cancelFocusWatch = null
+        cancelCameraWatch?.invoke()
+        cancelCameraWatch = null
         lensHasAf = false
-        autofocus.reset()
-        photoMotion?.close()
+        resetFocus()
+        val motion = photoMotion
         photoMotion = null
+        motion?.close()
         shake.stop()
         cancelVideoWatch?.invoke()
         cancelVideoWatch = null
-        view.removeCallbacks(applyZoom)
-        zoomPending = false
+        cancelControlChanges()
         sampler?.release()
         sampler = null
         if (bound.isNotEmpty()) provider?.unbind(*bound)
@@ -452,17 +464,43 @@ class Lens(val activity: MainActivity) {
         video.reset()
     }
 
+    private var zoomRequest = 0L
+    private var exposureRequest = 0L
     private var zoomPending = false
+
+    private fun cancelControlChanges() {
+        view.removeCallbacks(applyZoom)
+        zoomPending = false
+        zoomRequest++
+        exposureRequest++
+    }
+
+    internal fun adjustExposure(index: Int) {
+        val cam = camera ?: return
+        val state = cam.cameraInfo.exposureState
+        if (closed || busy || iso != 0 || !state.isExposureCompensationSupported) return
+        val next = state.exposureCompensationRange.clamp(index)
+        if (ev == next) return
+        val request = ++exposureRequest
+        reframeVideo()
+        ev = next
+        val change = cam.cameraControl.setExposureCompensationIndex(next)
+        change.addListener({
+            if (request == exposureRequest && runCatching { change.get() }.isFailure)
+                ev = cam.cameraInfo.exposureState.exposureCompensationIndex
+        }, main)
+    }
+
     private val applyZoom = Runnable {
         zoomPending = false
         val cam = camera ?: return@Runnable
         if (!canCapture() || busy) return@Runnable
         val target = zoom
-        val ticket = session
+        val request = zoomRequest
         reframeVideo()
         val change = cam.cameraControl.setZoomRatio(target)
         change.addListener({
-            if (session == ticket && !closed && zoom == target && runCatching { change.get() }.isFailure)
+            if (request == zoomRequest && runCatching { change.get() }.isFailure)
                 zoom = cam.cameraInfo.zoomState.value?.zoomRatio ?: 1f
         }, main)
     }
@@ -477,7 +515,8 @@ class Lens(val activity: MainActivity) {
         val next = value.coerceIn(z.minZoomRatio,z.maxZoomRatio)
         if (next == zoom) return
         // Zoom can switch physical lenses and invalidate the held distance.
-        unlockFocus()
+        resetFocus()
+        zoomRequest++
         zoomChangedAt = SystemClock.elapsedRealtime()
         zoom = next
         // Accumulate gesture deltas immediately but submit at most once per frame.
@@ -489,7 +528,8 @@ class Lens(val activity: MainActivity) {
         nextFace = SystemClock.elapsedRealtime() + 400
     }
 
-    private fun watchFocus(cam: Camera) {
+    private fun watchCamera(cam: Camera) {
+        syncControls()
         lensHasAf = runCatching {
             val info = Camera2CameraInfo.from(cam.cameraInfo)
             val centre = SurfaceOrientedMeteringPointFactory(1f, 1f).createPoint(.5f, .5f)
@@ -498,10 +538,24 @@ class Lens(val activity: MainActivity) {
                 cam.cameraInfo.isFocusMeteringSupported(focusLockAction(centre))
         }.getOrDefault(false)
         val state = cam.cameraInfo.cameraState
-        val observer = androidx.lifecycle.Observer<CameraState> {
-            if (it.type != CameraState.Type.OPEN || it.error != null) autofocus.reset()
+        val ticket = session
+        val observer = androidx.lifecycle.Observer<CameraState> { value ->
+            if (value.type == CameraState.Type.OPEN && value.error == null) syncControls()
+            else resetFocus()
+            // A successful bind can still fail during asynchronous configuration.
+            // Video owns its fallback sequence. Leave transient access errors to CameraX.
+            if (mode != Mode.VIDEO && value.error?.code == CameraState.ERROR_STREAM_CONFIG) main.execute {
+                if (ticket == session && camera === cam && !closed &&
+                    state.value?.error?.code == CameraState.ERROR_STREAM_CONFIG) {
+                    stopAnalysis()
+                    releaseBinding()
+                    camera = null
+                    capture = null
+                    error = CameraFailure.STREAM
+                }
+            }
         }
-        cancelFocusWatch = { state.removeObserver(observer) }
+        cancelCameraWatch = { state.removeObserver(observer) }
         state.observe(activity, observer)
     }
 
@@ -528,9 +582,21 @@ class Lens(val activity: MainActivity) {
 
     internal fun unlockFocus() {
         if (focusLock == null) return
-        autofocus.unlock()
-        previousFocus = null
+        resetFocus()
         focusAfter = SystemClock.elapsedRealtime() + 1_200L
+    }
+
+    private fun resetFocus() {
+        autofocus.reset()
+        manualUntil = 0L
+        tapPriority = false
+        previousFocus = null
+    }
+
+    private fun resumeTracking() {
+        autofocus.resumeTracking()
+        previousFocus = null
+        coach.reset()
     }
 
     fun focus(x: Float,y: Float, manual: Boolean = true) {
@@ -549,7 +615,7 @@ class Lens(val activity: MainActivity) {
 
     fun applyPro() {
         val cam = camera ?: return
-        if (distance >= 0f) unlockFocus()
+        if (distance >= 0f) resetFocus()
         val options = CaptureRequestOptions.Builder()
         if (iso > 0 && shutter > 0) {
             options.setCaptureRequestOption(R.CONTROL_AE_MODE,R.CONTROL_AE_MODE_OFF)
@@ -601,7 +667,7 @@ class Lens(val activity: MainActivity) {
                 history.update(change, now)
                 evidence = history.snapshot(now)
                 previous = sample.pixels
-                autofocus.resumeTracking()
+                resumeTracking()
                 photoMotion?.followMotion(previewPlan[Skill.MOTION])
             }
         }
@@ -644,13 +710,13 @@ class Lens(val activity: MainActivity) {
             meterModel?.predict(pixels) ?: 0 else 0
         val spacing = if (eligible && enhance && current.contrast && softwareHdr == HdrMode.AUTO)
             bracketModel?.predict(pixels) else null
-        history.update(current, now, direction, spacing)
+        history.update(current, now, direction, spacing, shaking = shaking)
         evidence = history.snapshot(now)
         scene = current
         val decision = previewPlan
-        if (decision[Skill.COACH]) coach.update(pixels, current, face)
+        if (decision.input.scene.motion) resumeTracking()
+        else if (decision[Skill.COACH]) coach.update(pixels, current, face)
         previous = pixels
-        if (decision.input.scene.motion) autofocus.resumeTracking()
         photoMotion?.followMotion(decision[Skill.MOTION])
         if (focusLock != null || detecting || now < max(manualUntil, nextFace)) {
             sample.bitmap?.recycle()
@@ -727,6 +793,7 @@ class Lens(val activity: MainActivity) {
             captureStatus = ""
             busy = false
             if (closed) return
+            syncControls()
             stopAnalysis()
             result.onSuccess {
                 shot = if (it.decisions.isEmpty()) it.copy(decisions = decision.notes(it.message)) else it
@@ -834,6 +901,7 @@ class Lens(val activity: MainActivity) {
             if (!canCapture() || analysisPaused || photoMotion !== motion) {
                 motion.restore()
                 busy = false
+                syncControls()
                 return@prepare
             }
             if (applied) decision = CapturePlan.evaluate(initial.input.copy(motionShutter = shorter))

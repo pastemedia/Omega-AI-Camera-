@@ -21,6 +21,7 @@ import androidx.camera.video.Recorder
 import androidx.camera.video.Recording
 import androidx.camera.video.VideoCapture
 import androidx.camera.video.VideoRecordEvent.Finalize
+import androidx.camera.video.VideoRecordEvent.Start
 import androidx.compose.runtime.*
 
 /** A range like 15–30 permits slow exposures. Only request an advertised fixed cadence. */
@@ -62,6 +63,8 @@ internal class VideoSession(private val activity: MainActivity, private val mess
     private var recording by mutableStateOf<Recording?>(null)
     private var afterStop: (() -> Unit)? = null
     val active get() = recording != null
+    private var started by mutableStateOf(false)
+    val starting get() = active && !started && !stopping
     var stopping by mutableStateOf(false)
         private set
     var elapsedMs by mutableLongStateOf(0)
@@ -138,6 +141,7 @@ internal class VideoSession(private val activity: MainActivity, private val mess
             }
             var audioInterrupted = false
             recording = pending.start(activity.mainExecutor) { event ->
+                if (event is Start) started = true
                 val stats = event.recordingStats
                 elapsedMs = stats.recordedDurationNanos / 1_000_000L
                 if (withAudio && (stats.audioStats.hasError() ||
@@ -171,7 +175,11 @@ internal class VideoSession(private val activity: MainActivity, private val mess
     }
 
     private fun finish(event: Finalize, audioInterrupted: Boolean) {
+        // Storage exhaustion and source interruptions can finalize without a user stop.
+        // Closing the handle is idempotent if stop() already closed it.
+        recording?.close()
         recording = null
+        started = false
         stopping = false
         elapsedMs = 0L
         val uri = event.outputResults.outputUri

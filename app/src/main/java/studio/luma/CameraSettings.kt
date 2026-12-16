@@ -4,6 +4,10 @@ import android.content.Context
 import android.content.SharedPreferences
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.clickable
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -123,9 +127,17 @@ fun CameraSettings(l: Lens, guides: GuidePrefs, dismiss: () -> Unit) {
         }
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
             .padding(horizontal = 16.dp).padding(bottom = 20.dp)) {
+            if (l.mode == Mode.VIDEO) {
+                val cine = l.video.graded
+                Section(if (cine) "Video · CINE" else "Video · STD") { SoftLightSetting(l) }
+                if (!cine) Note("For Soft light, tap STD in the viewfinder to switch to CINE.")
+                if (l.video.stabilized) Note("Stabilization requested. The camera may crop the edges.")
+            } else ModeSettings(l)
+
             Section("Composition") {
-                if (l.mode != Mode.VIDEO) {
-                    Setting("Framing coach", Mark.COACH, l.coaching, change = l::setCoach)
+                if (l.mode == Mode.AUTO || l.mode == Mode.PORTRAIT) {
+                    Setting("Framing coach", Mark.COACH, l.coaching,
+                        tip = "Get suggestions when the scene is steady.", change = l::setCoach)
                     InsetLine()
                 }
                 Setting("Grid", Mark.GRID, guides.grid) { guides.grid = it }
@@ -136,19 +148,7 @@ fun CameraSettings(l: Lens, guides: GuidePrefs, dismiss: () -> Unit) {
                     Setting("Histogram", Mark.HISTOGRAM, guides.histogram) { guides.histogram = it }
                 }
             }
-            if (l.mode == Mode.VIDEO) {
-                Section("Video") { SoftLightSetting(l) }
-                Note(if (l.video.graded) "Soft light lifts shadows, softens contrast and reduces grain in CINE video. It also adjusts enhanced photos."
-                    else "To use Soft light for video, tap STD in the viewfinder to switch to CINE.")
-                Note("CINE applies a film look and AI colour and exposure smoothing to the preview and saved video. Choose STD for the camera’s original colours. Each take saves one clip.")
-                Note("Steady requests stabilization and may crop the edges. CINE requests 24 fps and STD requests 30 fps where available. Actual results depend on the lens and light.")
-                Note("Sound starts off. Tap the microphone before recording to enable it. Either volume button starts or stops the recording.")
-            } else {
-                Note("The coach suggests framing and tilt adjustments in Photo and Portrait. In Photo, exposure hints can also suggest a slide up or down.")
-                ModeSettings(l)
-                Note("Swipe to change modes. Tap to focus, slide vertically for exposure and pinch to zoom. Either volume key takes a photo.")
-            }
-            Note("Hold a subject to lock focus on supported lenses. Tap the viewfinder to release. Leave focus unlocked for subjects moving toward or away from you.")
+            CameraTips(l.mode)
             Row(Modifier.fillMaxWidth().padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                 AboutButton()
                 Spacer(Modifier.weight(1f))
@@ -167,141 +167,183 @@ internal fun showPhotoNoise(mode: Mode, deviceProcessing: Boolean, enhance: Bool
     else softwareCopy(mode, false, enhance)
 
 @Composable
+private fun CameraTips(mode: Mode) {
+    var expanded by remember(mode) { mutableStateOf(false) }
+    Column(Modifier.padding(top = 18.dp).fillMaxWidth().background(card, RoundedCornerShape(18.dp))) {
+        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp))
+            .clickable(role = Role.Button, onClickLabel = if (expanded) "Hide tips" else "Show tips") {
+                expanded = !expanded
+            }.heightIn(min = 52.dp).padding(horizontal = 16.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            Text("Camera tips", Modifier.weight(1f), fontSize = 16.sp, fontWeight = FontWeight.Medium)
+            Icon(if (expanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown, null, tint = gold)
+        }
+        if (expanded) {
+            HorizontalDivider(thickness = .5.dp, color = Color(0xff434346))
+            Column(Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Tip("Focus", "Tap a subject to focus. Hold to lock the distance on supported lenses. Tap again to unlock. Leave focus unlocked as a subject approaches.")
+                Tip("Exposure", "Slide up or down to adjust brightness. Tap the EV reading to reset.")
+                Tip("Gestures", "Pinch to zoom. Swipe sideways to switch modes.")
+                if (mode == Mode.VIDEO) {
+                    Tip("Recording", "Tap the microphone before recording to include sound. Either volume button starts or stops a take.")
+                    Tip("Video styles", "CINE smooths colour and exposure changes and requests 24 fps. STD keeps the camera colours and requests 30 fps. Frame rates depend on the lens and light.")
+                } else {
+                    Tip("Shutter", "Press either volume button to take a photo.")
+                    if (mode != Mode.PRO) Tip("Looks", "Tap the three circles for styles, face retouch and filters. Tap the thumbnail to edit the latest photo.")
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Tip(title: String, text: String) {
+    Column {
+        Text(title, fontWeight = FontWeight.Medium, fontSize = 15.sp)
+        Caption(text)
+    }
+}
+
+@Composable
 private fun SoftLightSetting(l: Lens) {
-    val available = l.mode != Mode.VIDEO || l.video.graded
+    val video = l.mode == Mode.VIDEO
+    val available = !video || l.video.graded
     Setting("Soft light", Mark.SOFT_LIGHT, available && l.softLight,
-        available && !l.busy && !l.video.active, l::chooseSoftLight)
+        available && !l.busy && !l.video.active,
+        tip = if (video) "Lift shadows and soften grain in CINE and enhanced photos."
+            else "Lift shadows and soften contrast in photos and CINE video.",
+        change = l::chooseSoftLight)
 }
 
 @Composable
 private fun ModeSettings(l: Lens) {
-    val ready = l.camera != null && !l.busy
-    val autoNightVisible = showAutoNight(l.mode, l.softwareCopyAvailable, l.softwareHdr)
-    val showNoise = showPhotoNoise(l.mode, l.deviceProcessing, l.enhance, l.softLight)
-    val exposure = l.camera?.cameraInfo?.exposureState
-    val bracket = l.mode == Mode.AUTO && !l.deviceProcessing && l.enhance &&
-        exposure?.isExposureCompensationSupported == true
+    val ready = (l.camera != null || l.error == CameraFailure.STREAM) && !l.busy
     fun save(rebind: Boolean = false) {
         l.persistCameraSettings()
         if (rebind) l.bind()
     }
-    Section(l.mode.title) {
-        if (l.mode == Mode.PRO) {
+    if (l.mode == Mode.PRO) {
+        Section(l.mode.title) {
             if (l.rawAvailable) {
-                Setting("Save RAW + JPEG", Mark.RAW, l.rawEnabled, ready) {
+                Setting("Save RAW + JPEG", Mark.RAW, l.rawEnabled, ready,
+                    tip = "Changing formats resets manual controls.") {
                     l.rawEnabled = it
                     save(true)
                 }
                 if (l.rawEnabled) {
                     InsetLine()
-                    Setting("Develop an extra JPEG from DNG", Mark.COPY, l.developDng, ready) {
+                    Setting("Develop an extra JPEG from DNG", Mark.COPY, l.developDng, ready,
+                        tip = "Requires a DNG decoder on this phone.") {
                         l.developDng = it
                         save()
                     }
                 }
-            } else {
-                Text("JPEG only on this lens", Modifier.padding(16.dp))
+            } else Text("JPEG only on this lens", Modifier.padding(16.dp))
+        }
+        return
+    }
+
+    val photo = l.mode == Mode.AUTO
+    val showNoise = showPhotoNoise(l.mode, l.deviceProcessing, l.enhance, l.softLight)
+    val bracket = photo && !l.deviceProcessing && l.enhance &&
+        l.camera?.cameraInfo?.exposureState?.isExposureCompensationSupported == true
+    val autoNight = showAutoNight(l.mode, l.softwareCopyAvailable, l.softwareHdr)
+    Section(l.mode.title) {
+        if (l.extensionAvailable) {
+            when (l.mode) {
+                Mode.AUTO -> Setting("Device HDR", Mark.HDR, l.hdr, ready,
+                    tip = "Turn off for Luma’s motion and exposure controls.") { l.hdr = it; save(true) }
+                Mode.NIGHT -> Setting("Use device Night mode", Mark.NIGHT, l.deviceNight, ready,
+                    tip = "Turn off to combine three shots with Luma.") { l.deviceNight = it; save(true) }
+                Mode.PORTRAIT -> Setting("Use device portrait", Mark.FACE, l.nativeBlur, ready,
+                    tip = "Turn off for Luma blur and motion protection.") { l.nativeBlur = it; save(true) }
+                else -> Unit
             }
-        } else {
-            Setting(if (l.mode == Mode.AUTO) "Save enhanced copy" else "Apply Soft light and edits",
-                Mark.COPY, l.enhance, !l.busy) { l.enhance = it; save() }
-            if (l.extensionAvailable) {
-                InsetLine()
-                when (l.mode) {
-                    Mode.AUTO -> Setting("Device HDR", Mark.HDR, l.hdr, ready) { l.hdr = it; save(true) }
-                    Mode.NIGHT -> Setting("Use device Night mode", Mark.NIGHT, l.deviceNight, ready) {
-                        l.deviceNight = it
-                        save(true)
-                    }
-                    Mode.PORTRAIT -> Setting("Use device portrait", Mark.FACE, l.nativeBlur, ready) {
-                        l.nativeBlur = it
-                        save(true)
-                    }
-                    Mode.PRO, Mode.VIDEO -> Unit
-                }
+            InsetLine()
+        }
+        val copyTip = when {
+            photo -> "Save a processed photo and keep the original JPEG."
+            l.deviceProcessing -> "Apply your look to a copy of the camera JPEG."
+            l.mode == Mode.NIGHT -> "Hold steady for three shots. Luma keeps the first JPEG."
+            else -> "Keep the original JPEG alongside the portrait."
+        }
+        Setting(if (photo) "Save enhanced copy" else "Apply Soft light and edits",
+            Mark.COPY, l.enhance, !l.busy, tip = copyTip) { l.enhance = it; save() }
+        if (!l.deviceProcessing && (photo || l.mode == Mode.PORTRAIT)) {
+            InsetLine()
+            val tip = when {
+                bracket && l.softwareHdr == HdrMode.ON -> "Switch Luma HDR to Auto or Off to protect against motion."
+                else -> "Request a faster shutter during motion. Low light can add grain."
             }
-            if (l.enhance) {
-                InsetLine()
-                SoftLightSetting(l)
+            Setting("Motion protection", Mark.MOTION, l.motionProtection, !l.busy, tip = tip) {
+                l.motionProtection = it
+                save(true)
             }
-            if (!l.deviceProcessing && (l.mode == Mode.AUTO || l.mode == Mode.PORTRAIT)) {
-                InsetLine()
-                Setting("Motion protection", Mark.MOTION, l.motionProtection, !l.busy) {
-                    l.motionProtection = it
-                    save(true)
-                }
+        }
+        if (bracket) {
+            InsetLine()
+            HdrPicker(l.softwareHdr, ready) { l.softwareHdr = it; save() }
+        }
+        if (autoNight) {
+            InsetLine()
+            Setting("Auto Night", Mark.NIGHT, l.autoNight, !l.busy,
+                tip = "Combine three shots in steady, dark scenes without faces.") {
+                l.autoNight = it
+                save()
             }
+        }
+    }
+    if (l.enhance || showNoise) {
+        Section("Processing") {
+            if (l.enhance) SoftLightSetting(l)
             if (showNoise) {
-                InsetLine()
-                Setting("AI noise reduction", Mark.DENOISE, l.denoiseEnabled, !l.busy) {
+                if (l.enhance) InsetLine()
+                Setting("AI noise reduction", Mark.DENOISE, l.denoiseEnabled, !l.busy,
+                    tip = if (bracket && !l.softLight) "Smooth grain in single shots. Merged HDR photos skip this step."
+                        else "Smooth grain while preserving edges.") {
                     l.denoiseEnabled = it
                     save()
                 }
             }
             if (l.mode == Mode.PORTRAIT && !l.deviceProcessing) {
                 InsetLine()
-                Setting("Estimate depth with AI", Mark.DEPTH, l.depthEnabled, !l.busy) {
-                    l.depthEnabled = it
-                    save()
-                }
+                Setting("Estimate depth with AI", Mark.DEPTH, l.depthEnabled, !l.busy,
+                    tip = "Keep objects near your subject in focus.") { l.depthEnabled = it; save() }
             }
-            if (bracket) {
-                InsetLine()
-                Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
-                    Text("Luma HDR", fontWeight = FontWeight.Medium)
-                    Row(Modifier.fillMaxWidth().padding(top = 8.dp).selectableGroup()
-                        .background(Color(0xff38383b), RoundedCornerShape(12.dp)).padding(3.dp)) {
-                        HdrMode.entries.forEach { option ->
-                            val selected = option == l.softwareHdr
-                            Box(Modifier.weight(1f).heightIn(min = 42.dp).clip(RoundedCornerShape(10.dp))
-                                .background(if (selected) gold else Color.Transparent)
-                                .selectable(selected, ready, Role.RadioButton) {
-                                    l.softwareHdr = option
-                                    save()
-                                }, contentAlignment = Alignment.Center) {
-                                Text(option.title, fontWeight = FontWeight.SemiBold,
-                                    color = if (selected) Color.Black else Color.White)
-                            }
-                        }
-                    }
-                }
+        }
+        Note("Open “Why this shot” in photo review to see which adjustments ran.")
+    }
+}
+
+@Composable
+private fun HdrPicker(hdr: HdrMode, ready: Boolean, select: (HdrMode) -> Unit) {
+    Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Symbol(Mark.HDR)
+            Column(Modifier.weight(1f).padding(start = 14.dp)) {
+                Text("Luma HDR", fontSize = 16.sp, lineHeight = 21.sp)
+                Caption(when (hdr) {
+                    HdrMode.AUTO -> "Blend exposures in steady, high-contrast scenes."
+                    HdrMode.ON -> "Try multiple exposures unless flash is on. Auto Night is paused."
+                    HdrMode.OFF -> "Use a single exposure unless Auto Night runs."
+                })
             }
-            if (autoNightVisible) {
-                InsetLine()
-                Setting("Auto Night", Mark.NIGHT, l.autoNight, !l.busy) {
-                    l.autoNight = it
-                    save()
+        }
+        Row(Modifier.fillMaxWidth().padding(top = 10.dp).selectableGroup()
+            .background(Color(0xff38383b), RoundedCornerShape(12.dp)).padding(3.dp)) {
+            HdrMode.entries.forEach { option ->
+                val selected = option == hdr
+                Box(Modifier.weight(1f).heightIn(min = 48.dp).clip(RoundedCornerShape(10.dp))
+                    .background(if (selected) gold else Color.Transparent)
+                    .selectable(selected, ready, Role.RadioButton) { select(option) },
+                    contentAlignment = Alignment.Center) {
+                    Text(option.title, fontWeight = FontWeight.SemiBold,
+                        color = if (selected) Color.Black else Color.White)
                 }
             }
         }
     }
-    if (l.mode != Mode.PRO) {
-        if (l.mode == Mode.AUTO || l.mode == Mode.PORTRAIT) {
-            if (l.deviceProcessing) Note("Your phone controls exposure in this mode. Turn off device processing to use Motion protection.")
-            else if (l.motionProtection) Note("Motion protection detects camera shake and subject movement. A faster shutter can add grain in low light.")
-        }
-        if (l.enhance) Note("Soft light lifts shadows and softens contrast on enhanced photos and CINE video.")
-        Note("Tap the three circles above the viewfinder for styles, face retouch and filters. Edit the latest JPEG from photo review.")
-    }
-    if (autoNightVisible) {
-        Note("In low light, hold steady for three equal exposures to reduce grain. Flash or detected faces " +
-            "pause Auto Night. Luma HDR takes priority. See “Why this shot” in review.")
-    }
-    if (showNoise && l.denoiseEnabled) {
-        Note(if (bracket && !l.softLight) "AI noise reduction skips combined HDR exposures when Soft light is off."
-            else "AI noise reduction smooths grain in the photo copy and keeps the original intact.")
-    }
-    Note(when {
-        l.deviceProcessing && l.enhance && (l.softLight || l.look.hasEdits) -> "Keep the camera JPEG and an enhanced copy."
-        l.deviceProcessing -> "Your phone processes the JPEG."
-        l.mode == Mode.NIGHT -> "Hold steady for three shots. Luma keeps the first JPEG and combines aligned frames."
-        l.mode == Mode.PORTRAIT -> "Luma keeps the original. AI depth helps keep nearby objects in focus."
-        l.mode == Mode.PRO && l.rawAvailable -> "RAW saves a DNG beside the JPEG. Switching formats resets manual controls. Development needs a DNG decoder."
-        l.mode == Mode.PRO -> "Select a RAW-compatible camera to save DNG files."
-        bracket -> "Auto combines exposures in steady, high-contrast scenes. On tries every shot. Flash pauses HDR. The original is kept."
-        l.enhance -> "Keep the original JPEG and an enhanced copy."
-        else -> "Save the original JPEG only."
-    })
 }
 
 @Composable
@@ -322,14 +364,22 @@ private fun Note(note: String) {
 }
 
 @Composable
+private fun Caption(text: String) {
+    Text(text, color = caption, fontSize = 13.sp, lineHeight = 17.sp, modifier = Modifier.padding(top = 2.dp))
+}
+
+@Composable
 private fun Setting(label: String, mark: Mark, checked: Boolean, enabled: Boolean = true,
-                    change: (Boolean) -> Unit) {
+                    tip: String? = null, change: (Boolean) -> Unit) {
     val slide by animateFloatAsState(if (checked) 1f else 0f, label = "Switch")
     Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).alpha(if (enabled) 1f else .45f)
         .toggleable(checked, enabled, Role.Switch, change)
         .padding(horizontal = 16.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
         Symbol(mark)
-        Text(label, Modifier.weight(1f).padding(start = 14.dp, end = 10.dp), fontSize = 16.sp, lineHeight = 21.sp)
+        Column(Modifier.weight(1f).padding(start = 14.dp, end = 12.dp)) {
+            Text(label, fontSize = 16.sp, lineHeight = 21.sp)
+            if (tip != null) Caption(tip)
+        }
         Box(Modifier.size(49.dp, 29.dp).background(if (checked) gold else Color(0xff515157), CircleShape)) {
             Box(Modifier.offset { IntOffset((2 + 20 * slide).dp.roundToPx(), 2.dp.roundToPx()) }
                 .size(25.dp).background(Color.White, CircleShape))

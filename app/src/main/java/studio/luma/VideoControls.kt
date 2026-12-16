@@ -75,10 +75,16 @@ internal fun VideoBar(lens: Lens, enabled: Boolean, onSettings: () -> Unit) {
 private fun VideoClock(video: VideoSession, size: TextUnit) {
     // Recorder emits more often than the seconds display needs to redraw.
     val seconds by remember(video) { derivedStateOf { if (video.active) video.elapsedMs / 1000L else 0L } }
-    val text = if (video.stopping) "Saving…" else videoTimecode(seconds)
-    Text(text, Modifier.background(if (video.active) Color(0xffcd231f) else panel,RoundedCornerShape(8.dp))
+    val text = when {
+        video.stopping -> "Saving…"
+        video.starting -> "Starting…"
+        else -> videoTimecode(seconds)
+    }
+    val recording = video.active && !video.starting && !video.stopping
+    Text(text, Modifier.background(if (recording) Color(0xffcd231f) else panel,RoundedCornerShape(8.dp))
         .padding(horizontal=9.dp,vertical=4.dp),
-        color=Color.White, fontWeight=FontWeight.SemiBold, fontSize=size, maxLines=1,
+        color=if (video.starting || video.stopping) gold else Color.White,
+        fontWeight=FontWeight.SemiBold, fontSize=size, maxLines=1,
         style=TextStyle(fontFeatureSettings="tnum"))
 }
 

@@ -1,7 +1,6 @@
 package studio.luma
 
 import android.content.ContentResolver
-import android.content.ContentValues
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.ColorSpace
@@ -10,11 +9,11 @@ import android.graphics.ImageFormat
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
-import android.provider.MediaStore.Images.Media
 import android.util.Log
 import androidx.camera.core.CameraInfo
 import androidx.camera.core.ImageCapture
 import androidx.camera.core.ImageCaptureException
+import java.io.File
 import java.util.concurrent.Executor
 import kotlin.math.sqrt
 
@@ -25,7 +24,8 @@ internal fun supportsRaw(info: CameraInfo): Boolean = runCatching {
 
 /**
  * The sensor file and its camera JPEG are separate CameraX results in either order.
- * Save both directly to MediaStore, so a development failure cannot lose either.
+ * CameraX 1.5 clears its MediaStore pending flag even when copying fails.
+ * Stage both files privately and publish each independently after a complete write.
  */
 internal fun takeRawPair(
     camera: ImageCapture,
@@ -33,21 +33,25 @@ internal fun takeRawPair(
     worker: Executor,
     develop: Boolean = false,
     onDone: (Result<Shot>) -> Unit
+) = saveRawPair(context, worker, develop, onDone) { raw, jpeg, callback ->
+    camera.takePicture(raw, jpeg, context.mainExecutor, callback)
+}
+
+internal fun saveRawPair(
+    context: Context, worker: Executor, develop: Boolean, onDone: (Result<Shot>) -> Unit,
+    capture: (ImageCapture.OutputFileOptions, ImageCapture.OutputFileOptions, ImageCapture.OnImageSavedCallback) -> Unit
 ) {
     val resolver = context.applicationContext.contentResolver
     val name = "Luma_${System.currentTimeMillis()}"
-    fun target(extension: String, mime: String): ImageCapture.OutputFileOptions {
-        val values = ContentValues().apply {
-            put(Media.DISPLAY_NAME, "$name.$extension")
-            put(Media.MIME_TYPE, mime)
-            put(Media.RELATIVE_PATH, "DCIM/Luma")
-        }
-        return ImageCapture.OutputFileOptions.Builder(resolver, Media.EXTERNAL_CONTENT_URI, values).build()
-    }
+    val id = System.nanoTime()
+    val rawFile = File(context.cacheDir, "pair-$id.dng")
+    val jpegFile = File(context.cacheDir, "pair-$id.jpg")
 
-    // Serialize callbacks on the main thread. Disk output itself runs on CameraX's IO executor.
+    // Only the main thread mutates pairing state. Writes and optional development run off it.
     val main = Handler(Looper.getMainLooper())
     val pair = RawPair<Uri>()
+    val received = mutableSetOf<File>()
+    var writing = 0
     var error: Throwable? = null
     var finished = false
     val finish = Runnable {
@@ -74,22 +78,41 @@ internal fun takeRawPair(
     }
     val callback = object : ImageCapture.OnImageSavedCallback {
         override fun onImageSaved(output: ImageCapture.OutputFileResults) {
-            if (finished) return
-            output.savedUri?.let { uri ->
-                when (output.imageFormat) {
-                    ImageFormat.RAW_SENSOR -> pair.raw = uri
-                    ImageFormat.JPEG -> pair.jpeg = uri
+            val file = when (output.imageFormat) {
+                ImageFormat.RAW_SENSOR -> rawFile
+                ImageFormat.JPEG -> jpegFile
+                else -> return
+            }
+            if (!received.add(file)) return
+            writing++
+            if (!finished) {
+                main.removeCallbacks(finish)
+                main.postDelayed(finish, 30_000L)
+            }
+            // A companion delivered after the UI timeout still belongs in the gallery.
+            worker.execute {
+                val result = runCatching {
+                    try {
+                        resolver.publishCameraFile(name, file, raw = file == rawFile)
+                    } finally { file.delete() }
+                }
+                main.post {
+                    if (finished) return@post
+                    result.onSuccess { if (file == rawFile) pair.raw = it else pair.jpeg = it }
+                        .onFailure { error = it }
+                    if (--writing > 0) return@post
+                    main.removeCallbacks(finish)
+                    if (received.size == 2) finish.run()
+                    else main.postDelayed(finish, if (error == null) 30_000L else 3_000L)
                 }
             }
-            main.removeCallbacks(finish)
-            if (pair.complete) finish.run()
-            else main.postDelayed(finish, if (error == null) 30000L else 1000L)
         }
 
         override fun onError(exception: ImageCaptureException) {
             if (finished) return
             error = exception
             // Allow an already-running companion write to report a partial success.
+            if (writing > 0) return
             main.removeCallbacks(finish)
             main.postDelayed(finish, if (pair.empty) 3000L else 1000L)
         }
@@ -98,10 +121,8 @@ internal fun takeRawPair(
         // A stalled vendor capture must not leave the shutter disabled indefinitely.
         // Allow for long manual exposures before the first file is delivered.
         main.postDelayed(finish, 180_000L)
-        camera.takePicture(
-            target("dng", "image/x-adobe-dng"), target("jpg", "image/jpeg"),
-            context.mainExecutor, callback
-        )
+        capture(ImageCapture.OutputFileOptions.Builder(rawFile).build(),
+            ImageCapture.OutputFileOptions.Builder(jpegFile).build(), callback)
     } catch (e: RuntimeException) {
         main.removeCallbacks(finish)
         error = e
