@@ -11,6 +11,7 @@ import android.util.Range
 import androidx.camera.core.AspectRatio
 import androidx.camera.core.CameraInfo
 import androidx.camera.core.DynamicRange
+import androidx.camera.core.Preview
 import androidx.camera.video.AudioStats
 import androidx.camera.video.FallbackStrategy
 import androidx.camera.video.MediaStoreOutputOptions
@@ -22,9 +23,19 @@ import androidx.camera.video.VideoCapture
 import androidx.camera.video.VideoRecordEvent.Finalize
 import androidx.compose.runtime.*
 
-/** A range like 15–30 permits variable cadence. Only request a true fixed 24 fps mode. */
-internal fun cinemaRate(ranges: Set<Range<Int>>) =
-    ranges.firstOrNull { it.lower == 24 && it.upper == 24 }
+/** A range like 15–30 permits slow exposures. Only request an advertised fixed cadence. */
+internal fun videoRate(ranges: Set<Range<Int>>, cinematic: Boolean): Range<Int>? {
+    val fps = if (cinematic) 24 else 30
+    return ranges.firstOrNull { it.lower == fps && it.upper == fps }
+}
+
+// A vendor may fail one capability query while reporting the others correctly.
+private inline fun <T> capability(read: () -> T): T? = try {
+    read()
+} catch (failure: RuntimeException) {
+    Log.w("Luma", "Optional video capability unavailable", failure)
+    null
+}
 
 internal fun movieOutput(resolver: ContentResolver): MediaStoreOutputOptions {
     val values = ContentValues().apply {
@@ -64,29 +75,41 @@ internal class VideoSession(private val activity: MainActivity, private val mess
     var stabilized by mutableStateOf(false)
         private set
 
-    fun build(info: CameraInfo, cinematic: Boolean): VideoCapture<Recorder> {
+    @Suppress("DEPRECATION")
+    fun buildPreview(info: CameraInfo, steady: Boolean): Preview {
+        check(!active)
+        val builder = Preview.Builder().setTargetAspectRatio(AspectRatio.RATIO_16_9)
+            .setDynamicRange(DynamicRange.SDR)
+        // On supported lenses CameraX applies preview stabilization to both outputs.
+        // Leave unsupported options unset. Explicit OFF would veto the other use case.
+        if (steady && capability { Preview.getPreviewCapabilities(info).isStabilizationSupported } == true)
+            builder.setPreviewStabilizationEnabled(true)
+        return builder.build()
+    }
+
+    fun build(info: CameraInfo, cinematic: Boolean, steady: Boolean = cinematic): VideoCapture<Recorder> {
         check(!active)
         val recorder = Recorder.Builder()
             .setQualitySelector(QualitySelector.from(Quality.FHD, FallbackStrategy.lowerQualityOrHigherThan(Quality.FHD)))
             .apply { if (cinematic) setAspectRatio(AspectRatio.RATIO_16_9) }
             .build()
         val builder = VideoCapture.Builder(recorder).setDynamicRange(DynamicRange.SDR)
-        if (cinematic) {
-            cinemaRate(info.supportedFrameRateRanges)?.let { builder.setTargetFrameRate(it) }
-            if (Recorder.getVideoCapabilities(info).isStabilizationSupported)
+        if (steady) {
+            capability { videoRate(info.supportedFrameRateRanges, cinematic) }?.let { builder.setTargetFrameRate(it) }
+            if (capability { Recorder.getVideoCapabilities(info).isStabilizationSupported } == true)
                 builder.setVideoStabilizationEnabled(true)
         }
         return builder.build().also { capture = it }
     }
 
-    fun bound() {
+    fun bound(preview: Preview) {
         val video = capture ?: return
         val lines = video.resolutionInfo?.cropRect?.let { minOf(it.width(), it.height()) }
         val size = if (lines != null && lines > 0) "${lines}p" else "SDR"
         val rate = video.targetFrameRate
         val cadence = if (rate.lower == rate.upper && rate.lower > 0) "${rate.lower} fps" else "Auto"
         label = "$size · $cadence"
-        stabilized = video.isVideoStabilizationEnabled
+        stabilized = preview.isPreviewStabilizationEnabled || video.isVideoStabilizationEnabled
     }
 
     fun reset() {

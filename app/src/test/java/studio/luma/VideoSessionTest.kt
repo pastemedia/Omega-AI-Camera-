@@ -7,6 +7,7 @@ import android.provider.MediaStore.Video.Media
 import android.util.Range
 import android.view.Surface
 import androidx.camera.core.CameraInfo
+import androidx.camera.core.Preview
 import androidx.camera.video.VideoRecordEvent.Finalize
 import java.lang.reflect.Proxy
 import org.junit.Assert.*
@@ -21,11 +22,60 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
 class VideoSessionTest {
-    @Test fun variableRangesDoNotImplyFixedCinemaCadence() {
-        val other = setOf(Range(15, 30), Range(24, 60), Range(15, 24), Range(30, 30))
-        assertNull(cinemaRate(emptySet()))
-        assertNull(cinemaRate(other))
-        assertEquals(Range(24, 24), cinemaRate(other + Range(24, 24)))
+    @Test fun variableRangesDoNotImplyFixedVideoCadence() {
+        val other = setOf(Range(15, 30), Range(24, 60), Range(15, 24), Range(60, 60))
+        for (cine in listOf(false, true)) {
+            val target = if (cine) Range(24, 24) else Range(30, 30)
+            val alternate = if (cine) Range(30, 30) else Range(24, 24)
+            assertNull(videoRate(emptySet(), cine))
+            assertNull(videoRate(other + alternate, cine))
+            assertEquals(target, videoRate(other + alternate + target, cine))
+        }
+    }
+
+    @Test fun missingStabilizationMetadataPreservesSupportedFrameRatesAndFallbackQueriesNothing() {
+        val video = VideoSession(Robolectric.buildActivity(MainActivity::class.java).get()) { fail(it) }
+        var reads = 0
+        val info = Proxy.newProxyInstance(CameraInfo::class.java.classLoader, arrayOf(CameraInfo::class.java)) {
+            _, method, _ ->
+            check(method.name == "getSupportedFrameRateRanges")
+            reads++
+            setOf(Range(24, 24), Range(30, 30))
+        } as CameraInfo
+        // This camera has no CameraX backend for optional stabilization queries.
+        for (cine in listOf(false, true)) {
+            val preview = video.buildPreview(info, steady = true)
+            val capture = video.build(info, cinematic = cine, steady = true)
+            val fps = if (cine) 24 else 30
+            assertFalse(preview.isPreviewStabilizationEnabled)
+            assertFalse(capture.isVideoStabilizationEnabled)
+            assertEquals(Range(fps, fps), capture.targetFrameRate)
+            video.bound(preview)
+            assertFalse(video.stabilized)
+            assertTrue(video.label.endsWith("$fps fps"))
+            video.reset()
+
+            val fallback = video.buildPreview(info, steady = false)
+            video.build(info, cinematic = cine, steady = false)
+            video.bound(fallback)
+            assertFalse(video.stabilized)
+            assertTrue(video.label.endsWith("Auto"))
+            video.reset()
+        }
+        assertEquals(2, reads)
+    }
+
+    @Test fun steadyBadgeIncludesSharedPreviewStabilizationAndResetsOnRebind() {
+        val video = VideoSession(Robolectric.buildActivity(MainActivity::class.java).get()) { fail(it) }
+        val info = Proxy.newProxyInstance(CameraInfo::class.java.classLoader, arrayOf(CameraInfo::class.java)) {
+            _, method, _ -> error("Compatibility path queried ${method.name}")
+        } as CameraInfo
+        video.build(info, cinematic = false)
+        video.bound(Preview.Builder().setPreviewStabilizationEnabled(true).build())
+        assertTrue(video.stabilized)
+        video.reset()
+        assertFalse(video.stabilized)
+        assertTrue(video.label.isEmpty())
     }
 
     @Test fun clipsGoToTheVideoLibraryWithoutGeotagging() {

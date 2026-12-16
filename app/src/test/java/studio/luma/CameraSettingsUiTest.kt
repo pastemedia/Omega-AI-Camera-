@@ -19,6 +19,31 @@ import org.robolectric.annotation.GraphicsMode
 class CameraSettingsUiTest {
     @get:Rule val compose = createAndroidComposeRule<MainActivity>()
 
+    @Test fun motionProtectionIsOnByDefaultAndIndependentOfThePhotoLook() {
+        with(compose) {
+            val lens = runOnUiThread { Lens(activity).apply { restoreCameraSettings() } }
+            try {
+                runOnUiThread { activity.setContent { MaterialTheme { CameraSettings(lens, rememberGuidePrefs()) {} } } }
+                fun setting() = onNodeWithText("Motion protection")
+                setting().performScrollTo().assertIsOn().performClick()
+                onNodeWithText("Soft light").assertIsOn()
+                runOnIdle {
+                    val restored = Lens(activity)
+                    try {
+                        restored.restoreCameraSettings()
+                        assertFalse(restored.motionProtection)
+                    } finally { restored.close() }
+                    lens.mode = Mode.PORTRAIT
+                }
+                setting().performScrollTo().assertIsOff()
+                for (mode in listOf(Mode.PRO, Mode.NIGHT, Mode.VIDEO)) {
+                    runOnIdle { lens.mode = mode }
+                    setting().assertDoesNotExist()
+                }
+            } finally { runOnUiThread { lens.close() } }
+        }
+    }
+
     @Test fun softLightIsSharedByEnhancedPhotosAndCineButLeavesStandardAndProAlone() {
         with(compose) {
             val lens = runOnUiThread { Lens(activity).apply { restoreCameraSettings() } }

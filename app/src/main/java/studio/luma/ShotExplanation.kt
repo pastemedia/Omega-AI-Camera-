@@ -1,6 +1,7 @@
 package studio.luma
 
 import studio.luma.Skill.*
+import kotlin.math.roundToInt
 
 /** Facts recorded on the image worker only. They never enter the JPEG or shared intent. */
 internal class ProcessingTrace {
@@ -42,8 +43,16 @@ internal fun CapturePlan.notes(result: String, processed: ProcessingTrace? = nul
         }
         note("HDR spacing", "The model planned $offsets relative to your exposure, within the camera’s limits.")
     }
-    if (input.tapPriority) note("Focus", "Your focus tap took priority over automatic face metering.")
-    if (this@notes[MOTION]) note("Motion protection", "Luma requested the 30 fps exposure range to limit motion blur.")
+    if (input.focusLocked) note("Focus", "Autofocus locked on your selected point. Exposure remained independent.")
+    else if (input.tapPriority) note("Focus", "Your focus choice took priority over automatic face metering.")
+    if (this@notes[MOTION]) {
+        val shutter = input.motionShutter
+        note("Motion protection", when {
+            shutter != null -> "Requested a shorter exposure of 1/${(1e9 / shutter.timeNs).roundToInt()} s at ISO ${shutter.iso}."
+            input.supportsFastAe -> "Requested the 30 fps exposure range to limit motion blur."
+            else -> "Movement detected. Kept the camera’s automatic exposure."
+        })
+    }
     if (merged != null && frames > 1) {
         note("Frame selection", when {
             merged == 0 -> "No additional frame was usable. Processing continued with the first exposure."

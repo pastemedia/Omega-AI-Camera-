@@ -17,7 +17,6 @@ import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.face.*
 import java.io.File
 import java.util.concurrent.Executors
-import java.util.concurrent.TimeUnit
 import kotlin.math.*
 
 private val worker = Executors.newSingleThreadExecutor()
@@ -41,6 +40,7 @@ class Lens(val activity: MainActivity) {
             if (field == value) return
             field = value
             if (value) stopAnalysis()
+            monitorShake()
         }
 
     private var provider: ProcessCameraProvider? = null
@@ -64,6 +64,7 @@ class Lens(val activity: MainActivity) {
     var depthEnabled by mutableStateOf(true)
     var denoiseEnabled by mutableStateOf(true)
     var softLight by mutableStateOf(true)
+    var motionProtection by mutableStateOf(true)
     val softwareCopyAvailable get() = softwareCopy(mode, deviceProcessing, enhance)
     var rawAvailable by mutableStateOf(false)
         private set
@@ -80,7 +81,7 @@ class Lens(val activity: MainActivity) {
 
     // Cache the graph across viewfinder recompositions. At shutter release we
     // check freshness again, even if no new frame has arrived to redraw the UI.
-    internal val previewPlan by derivedStateOf { plan(evidence, tapPriority) }
+    internal val previewPlan by derivedStateOf { plan(evidence.withShake(shaking), tapPriority) }
 
     private fun plan(scene: SceneEvidence, manual: Boolean): CapturePlan {
         val state = camera?.cameraInfo?.exposureState?.takeIf { it.isExposureCompensationSupported }
@@ -91,8 +92,10 @@ class Lens(val activity: MainActivity) {
             evStep = state?.exposureCompensationStep?.toFloat() ?: 0f,
             evRange = state?.exposureCompensationRange?.let { it.lower..it.upper } ?: IntRange.EMPTY,
             autoNight = autoNight, blur = blur, depth = depthEnabled, depthBudget = depthBudget,
-            denoise = denoiseEnabled, softLight = softLight, look = look, coaching = coaching, tapPriority = manual,
-            supportsFastAe = fastRange != null
+            denoise = denoiseEnabled, softLight = softLight, look = look, coaching = coaching,
+            tapPriority = manual || focusLock != null, focusLocked = focusLock?.locked == true,
+            supportsFastAe = photoMotion?.fastRange == true,
+            supportsMotionShutter = photoMotion != null && isoRange != null && speedRange != null
         ))
     }
     val coach = CompositionCoach()
@@ -144,11 +147,38 @@ class Lens(val activity: MainActivity) {
     private var manualUntil = 0L
     private var nextFace = 0L
     private var detecting = false
-    private var fastRange: Range<Int>? = null
-    private var fastActive = false
+    private var photoMotion: PhotoMotion? = null
+    private var shaking by mutableStateOf(false)
+    private var zoomChangedAt = -1_000L
     private var closed = false
     var face by mutableStateOf<RectF?>(null)
     private val main = activity.mainExecutor
+    private val autofocus = FocusControl(main, ::message)
+    internal val focusLock get() = autofocus.state
+    internal var lensHasAf by mutableStateOf(false)
+    internal val canLockFocus get() = lensHasAf && distance < 0f
+    private var cancelFocusWatch: (() -> Unit)? = null
+    private val shake = ShakeMonitor(activity) { moving ->
+        shaking = moving
+        if (!busy && !analysisPaused && !closed && camera != null) {
+            if (moving) autofocus.resumeTracking()
+            val current = history.snapshot(SystemClock.elapsedRealtime()).withShake(moving)
+            photoMotion?.followMotion(plan(current, tapPriority)[Skill.MOTION])
+        }
+    }
+
+    private fun monitorShake() {
+        if (!analysisPaused && canCapture() && photoMotion != null) shake.start() else shake.stop()
+    }
+
+    internal fun pauseCamera() {
+        analysisPaused = true
+        autofocus.reset()
+        manualUntil = 0L
+        tapPriority = false
+        photoMotion?.pause()
+        video.stop()
+    }
 
     init {
         val app = activity.applicationContext
@@ -188,7 +218,7 @@ class Lens(val activity: MainActivity) {
         },main)
     }
 
-    fun bind(target: Mode = mode) {
+    fun bind(target: Mode = mode, steadyVideo: Boolean = true) {
         val p = provider ?: return
         if (busy || video.active || closed || activity.isDestroyed) return
         session++
@@ -223,7 +253,7 @@ class Lens(val activity: MainActivity) {
         val ext = extensions
         extensionAvailable = kind != ExtensionMode.NONE && runCatching { ext?.isExtensionAvailable(base,kind) == true }.getOrDefault(false)
         if (mode == Mode.VIDEO) {
-            bindRecording(p, base)
+            bindRecording(p, base, steadyVideo)
             return
         }
         val use = extensionAvailable && when (mode) {
@@ -232,10 +262,15 @@ class Lens(val activity: MainActivity) {
             Mode.PORTRAIT -> nativeBlur
             else -> true
         }
-        fun start(enabled: Boolean, withAnalysis: Boolean) {
+        val protect = motionProtection && (mode == Mode.AUTO || mode == Mode.PORTRAIT)
+        fun start(enabled: Boolean, withAnalysis: Boolean, withMotion: Boolean) {
             releaseBinding()
             val selector = if (enabled) ext!!.getExtensionEnabledCameraSelector(base,kind) else base
-            val preview = Preview.Builder().setTargetAspectRatio(AspectRatio.RATIO_4_3).build()
+            val builder = Preview.Builder().setTargetAspectRatio(AspectRatio.RATIO_4_3)
+            val meter = if (withMotion)
+                MotionMeter().also { Camera2Interop.Extender(builder).setSessionCaptureCallback(it) }
+                else null
+            val preview = builder.build()
             preview.setSurfaceProvider(view.surfaceProvider)
             val image = ImageCapture.Builder().setTargetAspectRatio(AspectRatio.RATIO_4_3)
                 .setCaptureMode(ImageCapture.CAPTURE_MODE_MAXIMIZE_QUALITY)
@@ -250,11 +285,7 @@ class Lens(val activity: MainActivity) {
             bound = inputs.toTypedArray()
             val cam = p.bindToLifecycle(activity,selector,*bound)
             val info = Camera2CameraInfo.from(cam.cameraInfo)
-            fastActive = false
-            fastRange = if (!enabled && mode == Mode.AUTO)
-                info.getCameraCharacteristic(C.CONTROL_AE_AVAILABLE_TARGET_FPS_RANGES)
-                    ?.firstOrNull { it.lower == 30 && it.upper == 30 }
-            else null
+            photoMotion = meter?.let { PhotoMotion(cam, info, it, main) }
             val manual = info.getCameraCharacteristic(C.REQUEST_AVAILABLE_CAPABILITIES)
                 ?.contains(C.REQUEST_AVAILABLE_CAPABILITIES_MANUAL_SENSOR) == true
             isoRange = if (manual) info.getCameraCharacteristic(C.SENSOR_INFO_SENSITIVITY_RANGE) else null
@@ -265,20 +296,22 @@ class Lens(val activity: MainActivity) {
             deviceProcessing = enabled
             camera = cam
             capture = image
+            watchFocus(cam)
+            monitorShake()
         }
-        fun bindStreams(enabled: Boolean) {
+        fun bindStreams(enabled: Boolean, withMotion: Boolean = !enabled && protect) {
             val allowAnalysis = if (enabled)
                 runCatching { ext?.isImageAnalysisSupported(base,kind) == true }.getOrDefault(false)
             else !(rawAvailable && rawEnabled)
             if (allowAnalysis) {
                 try {
-                    start(enabled, true)
+                    start(enabled, true, withMotion)
                     return
                 } catch (failure: RuntimeException) {
                     android.util.Log.w("Luma", "Retrying capture without the analysis stream", failure)
                 }
             }
-            start(enabled, false)
+            start(enabled, false, withMotion)
         }
         runCatching { bindStreams(use) }.recoverCatching {
             when {
@@ -292,32 +325,41 @@ class Lens(val activity: MainActivity) {
                 else -> throw it
             }
             bindStreams(false)
+        }.recoverCatching { failure ->
+            if (!protect) throw failure
+            android.util.Log.w("Luma", "Retrying without motion controls", failure)
+            bindStreams(false, withMotion = false)
+            message("Motion protection unavailable. Using automatic exposure.")
         }.onFailure {
             releaseBinding()
+            camera = null
+            capture = null
             android.util.Log.e("Luma","Binding camera",it)
             error = "Unable to start camera"
         }
     }
 
-    internal fun bindVideo(graded: Boolean) {
+    internal fun bindVideo(graded: Boolean, steady: Boolean = true) {
         if (mode != Mode.VIDEO || video.active) return
         preferCinema = graded
-        bind()
+        bind(steadyVideo = steady)
     }
 
-    private fun bindRecording(p: ProcessCameraProvider, selector: CameraSelector) {
-        fastRange = null
+    private fun bindRecording(p: ProcessCameraProvider, selector: CameraSelector, steadyVideo: Boolean) {
         val ticket = session
         var recovering = false
         val grade = if (preferCinema) CinemaGrade.load(activity) else null
         val softModel = if (grade != null && softLight) SoftModel.load(activity) else null
-        fun recover(graded: Boolean, failure: Throwable?) {
+        fun recover(graded: Boolean, failure: Throwable?, retryPlain: Boolean = false) {
             if (recovering || closed || ticket != session) return
             recovering = true
             android.util.Log.w("Luma", "Video stream unavailable", failure)
             video.stopThen {
                 if (!closed && ticket == session) {
-                    if (graded) {
+                    if (retryPlain) {
+                        message("Retrying video with automatic camera settings.")
+                        bindVideo(graded, steady = false)
+                    } else if (graded) {
                         message("Cinema unavailable. Switching to standard video.")
                         bindVideo(false)
                     } else {
@@ -327,12 +369,12 @@ class Lens(val activity: MainActivity) {
                 }
             }
         }
-        fun start(grade: CinemaGrade?, cinematic: Boolean) {
+        fun start(grade: CinemaGrade?, steady: Boolean) {
             releaseBinding()
-            val preview = Preview.Builder().setTargetAspectRatio(AspectRatio.RATIO_16_9)
-                .setDynamicRange(DynamicRange.SDR).build()
+            val info = p.getCameraInfo(selector)
+            val preview = video.buildPreview(info, steady)
             preview.setSurfaceProvider(view.surfaceProvider)
-            val recorder = video.build(p.getCameraInfo(selector), cinematic)
+            val recorder = video.build(info, cinematic = grade != null, steady = steady)
             bound = arrayOf(preview, recorder)
             val group = UseCaseGroup.Builder().addUseCase(preview).addUseCase(recorder)
             if (grade != null) {
@@ -345,10 +387,11 @@ class Lens(val activity: MainActivity) {
                 group.addEffect(effect.effect)
             }
             val cam = p.bindToLifecycle(activity, selector, group.build())
-            video.bound()
+            video.bound(preview)
             video.graded = grade != null
             zoom = cam.cameraInfo.zoomState.value?.zoomRatio ?: 1f
             camera = cam
+            watchFocus(cam)
             // Session configuration can fail after bindToLifecycle returns. Leave
             // recoverable camera access errors to CameraX's own reopen policy.
             val state = cam.cameraInfo.cameraState
@@ -356,7 +399,7 @@ class Lens(val activity: MainActivity) {
                 if (value.error?.code == CameraState.ERROR_STREAM_CONFIG) main.execute {
                     val error = state.value?.error
                     if (camera === cam && error?.code == CameraState.ERROR_STREAM_CONFIG) {
-                        recover(grade != null, error.cause)
+                        recover(grade != null, error.cause, retryPlain = steady)
                     }
                 }
             }
@@ -364,12 +407,12 @@ class Lens(val activity: MainActivity) {
             state.observe(activity, watcher)
         }
         runCatching {
-            if (grade == null) start(null, false)
-            else try {
-                start(grade, true)
+            try {
+                start(grade, steadyVideo)
             } catch (e: RuntimeException) {
-                android.util.Log.w("Luma", "Retrying Cinema with automatic frame rate", e)
-                start(grade.fresh(), false)
+                if (!steadyVideo) throw e
+                android.util.Log.w("Luma", "Retrying video with automatic frame rate", e)
+                start(grade?.fresh(), false)
             }
         }.recoverCatching {
             if (grade == null) throw it
@@ -382,12 +425,20 @@ class Lens(val activity: MainActivity) {
         }.onFailure {
             android.util.Log.w("Luma", "Recording unavailable on this camera", it)
             releaseBinding()
+            camera = null
             message("Video unavailable on this camera. Returning to Photo.")
             bind(Mode.AUTO)
         }
     }
 
     private fun releaseBinding() {
+        cancelFocusWatch?.invoke()
+        cancelFocusWatch = null
+        lensHasAf = false
+        autofocus.reset()
+        photoMotion?.close()
+        photoMotion = null
+        shake.stop()
         cancelVideoWatch?.invoke()
         cancelVideoWatch = null
         view.removeCallbacks(applyZoom)
@@ -425,6 +476,9 @@ class Lens(val activity: MainActivity) {
         val z = camera?.cameraInfo?.zoomState?.value ?: return
         val next = value.coerceIn(z.minZoomRatio,z.maxZoomRatio)
         if (next == zoom) return
+        // Zoom can switch physical lenses and invalidate the held distance.
+        unlockFocus()
+        zoomChangedAt = SystemClock.elapsedRealtime()
         zoom = next
         // Accumulate gesture deltas immediately but submit at most once per frame.
         if (!zoomPending) {
@@ -435,9 +489,53 @@ class Lens(val activity: MainActivity) {
         nextFace = SystemClock.elapsedRealtime() + 400
     }
 
+    private fun watchFocus(cam: Camera) {
+        lensHasAf = runCatching {
+            val info = Camera2CameraInfo.from(cam.cameraInfo)
+            val centre = SurfaceOrientedMeteringPointFactory(1f, 1f).createPoint(.5f, .5f)
+            supportsFocusLock(info.getCameraCharacteristic(C.CONTROL_AF_AVAILABLE_MODES),
+                info.getCameraCharacteristic(C.LENS_INFO_MINIMUM_FOCUS_DISTANCE)) &&
+                cam.cameraInfo.isFocusMeteringSupported(focusLockAction(centre))
+        }.getOrDefault(false)
+        val state = cam.cameraInfo.cameraState
+        val observer = androidx.lifecycle.Observer<CameraState> {
+            if (it.type != CameraState.Type.OPEN || it.error != null) autofocus.reset()
+        }
+        cancelFocusWatch = { state.removeObserver(observer) }
+        state.observe(activity, observer)
+    }
+
+    internal fun lockFocus(x: Float, y: Float) {
+        val cam = camera ?: return
+        if (busy || !canCapture() || focusLock != null || analysisPaused) return
+        if (!canLockFocus) {
+            message(if (distance >= 0f) "Reset manual focus to lock autofocus."
+                else "Focus lock unavailable on this lens or mode.")
+            return
+        }
+        if (x !in 0f..view.width.toFloat() || y !in 0f..view.height.toFloat() ||
+            view.width == 0 || view.height == 0) return
+        val point = view.meteringPointFactory.createPoint(x,y)
+        autofocus.lock(cam, point, x, y)
+        if (focusLock != null) {
+            reframeVideo()
+            previousFocus = null
+            face = null
+            manualUntil = 0L
+            tapPriority = false
+        }
+    }
+
+    internal fun unlockFocus() {
+        if (focusLock == null) return
+        autofocus.unlock()
+        previousFocus = null
+        focusAfter = SystemClock.elapsedRealtime() + 1_200L
+    }
+
     fun focus(x: Float,y: Float, manual: Boolean = true) {
         val cam = camera ?: return
-        if (busy || closed || view.width == 0 || view.height == 0) return
+        if (busy || closed || focusLock != null || distance >= 0f || view.width == 0 || view.height == 0) return
         if (manual) {
             reframeVideo()
             previousFocus = null
@@ -446,12 +544,12 @@ class Lens(val activity: MainActivity) {
             face = null
         }
         val point = view.meteringPointFactory.createPoint(x,y)
-        val action = FocusMeteringAction.Builder(point).setAutoCancelDuration(4,TimeUnit.SECONDS).build()
-        if (cam.cameraInfo.isFocusMeteringSupported(action)) cam.cameraControl.startFocusAndMetering(action)
+        autofocus.meter(cam, point, manual, shaking || evidence.motion || mode == Mode.VIDEO)
     }
 
     fun applyPro() {
         val cam = camera ?: return
+        if (distance >= 0f) unlockFocus()
         val options = CaptureRequestOptions.Builder()
         if (iso > 0 && shutter > 0) {
             options.setCaptureRequestOption(R.CONTROL_AE_MODE,R.CONTROL_AE_MODE_OFF)
@@ -478,10 +576,7 @@ class Lens(val activity: MainActivity) {
         scene = null
         previous = null
         coach.reset()
-        if (fastActive) {
-            fastActive = false
-            camera?.let { Camera2CameraControl.from(it.cameraControl).clearCaptureRequestOptions() }
-        }
+        if (!busy) photoMotion?.followMotion(false)
     }
 
     private fun canCapture() = !closed && !activity.isDestroyed &&
@@ -489,6 +584,28 @@ class Lens(val activity: MainActivity) {
 
     private fun live() = canCapture() && !analysisPaused && !busy &&
         view.previewStreamState.value == PreviewView.StreamState.STREAMING
+
+    /** Check the small Y-plane sample between full analyses without accelerating burst decisions. */
+    internal fun checkMotion() {
+        val stream = sampler ?: return
+        if (photoMotion == null || !live() || view.width == 0 || view.height == 0) return
+        val requested = SystemClock.elapsedRealtime()
+        val reference = previous?.takeIf { history.snapshot(requested).fresh } ?: return
+        val ticket = sampleGeneration
+        stream.request(view, faces = false, motionOnly = true) { sample ->
+            val change = Scene(sample.pixels, reference)
+            if (change.moving) main.execute {
+                val now = SystemClock.elapsedRealtime()
+                if (ticket != sampleGeneration || previous !== reference || !live() || now - requested > 300L)
+                    return@execute
+                history.update(change, now)
+                evidence = history.snapshot(now)
+                previous = sample.pixels
+                autofocus.resumeTracking()
+                photoMotion?.followMotion(previewPlan[Skill.MOTION])
+            }
+        }
+    }
 
     fun analyse() {
         // The video renderer samples its own ungraded frames directly on the GPU.
@@ -501,7 +618,7 @@ class Lens(val activity: MainActivity) {
         if (scene != null && !history.snapshot(now).fresh) stopAnalysis()
         tapPriority = now < manualUntil
         val ticket = sampleGeneration
-        val faces = (mode == Mode.AUTO || mode == Mode.PORTRAIT) &&
+        val faces = focusLock == null && (mode == Mode.AUTO || mode == Mode.PORTRAIT) &&
             !detecting && now >= max(manualUntil, nextFace)
         val stream = sampler
         if (stream != null) {
@@ -522,8 +639,8 @@ class Lens(val activity: MainActivity) {
         val pixels = sample.pixels
         val now = SystemClock.elapsedRealtime()
         val current = Scene(pixels, previous.takeIf { history.snapshot(now).fresh })
-        val eligible = mode == Mode.AUTO && !deviceProcessing && !flash && !current.moving
-        val direction = if (eligible && coaching && ev == 0 && !tapPriority)
+        val eligible = mode == Mode.AUTO && !deviceProcessing && !flash && !current.moving && !shaking
+        val direction = if (eligible && coaching && ev == 0 && !tapPriority && focusLock == null)
             meterModel?.predict(pixels) ?: 0 else 0
         val spacing = if (eligible && enhance && current.contrast && softwareHdr == HdrMode.AUTO)
             bracketModel?.predict(pixels) else null
@@ -533,16 +650,9 @@ class Lens(val activity: MainActivity) {
         val decision = previewPlan
         if (decision[Skill.COACH]) coach.update(pixels, current, face)
         previous = pixels
-        // A fixed 30 fps AE range limits long exposures on compatible cameras.
-        fastRange?.let { range ->
-            if (fastActive != decision[Skill.MOTION]) {
-                fastActive = decision[Skill.MOTION]
-                val request = CaptureRequestOptions.Builder()
-                if (fastActive) request.setCaptureRequestOption(R.CONTROL_AE_TARGET_FPS_RANGE,range)
-                Camera2CameraControl.from(cam.cameraControl).setCaptureRequestOptions(request.build())
-            }
-        }
-        if (detecting || now < max(manualUntil, nextFace)) {
+        if (decision.input.scene.motion) autofocus.resumeTracking()
+        photoMotion?.followMotion(decision[Skill.MOTION])
+        if (focusLock != null || detecting || now < max(manualUntil, nextFace)) {
             sample.bitmap?.recycle()
             return
         }
@@ -560,7 +670,7 @@ class Lens(val activity: MainActivity) {
                 detecting = false
                 sample.bitmap?.recycle()
                 val delivered = SystemClock.elapsedRealtime()
-                if (ticket != sampleGeneration || !live() || now < manualUntil ||
+                if (ticket != sampleGeneration || !live() || focusLock != null || now < manualUntil ||
                     delivered - now > 1000L) return@addOnCompleteListener
                 val box = if (task.isSuccessful) task.result.maxByOrNull { it.boundingBox.width() }?.boundingBox else null
                 face = box?.let {
@@ -597,7 +707,16 @@ class Lens(val activity: MainActivity) {
             applyZoom.run()
         }
         val now = SystemClock.elapsedRealtime()
-        val decision = plan(if (live()) history.snapshot(now) else SceneEvidence(), now < manualUntil)
+        val motion = photoMotion
+        val shakeNow = shake.isMoving()
+        val scene = if (live()) history.snapshot(now).withShake(shakeNow) else SceneEvidence()
+        val initial = plan(scene, now < manualUntil)
+        var decision = initial
+        if (scene.motion) autofocus.resumeTracking()
+        motion?.followMotion(initial[Skill.MOTION])
+        val shorter = if (initial[Skill.MOTION] && initial.frames == 1 && ev == 0 &&
+            now - zoomChangedAt > 350L && focusLock?.locked != false)
+            shorterExposure(motion?.meter?.reading, now, speedRange, isoRange, zoom, shakeNow) else null
         sampleGeneration++
         busy = true
         image.targetRotation = rotation
@@ -639,6 +758,7 @@ class Lens(val activity: MainActivity) {
         val frames = mutableListOf<File>()
         val context = activity.applicationContext
         fun saveFrames() {
+            motion?.restore()
             if (bracket.isNotEmpty()) runCatching { control?.setExposureCompensationIndex(baseEv) }
             captureStatus = if (decision.makeCopy) "Processing" else "Saving"
             worker.execute {
@@ -657,6 +777,14 @@ class Lens(val activity: MainActivity) {
             if (count > 1) captureStatus = "Hold steady  ${frames.size + 1} / $count"
             fun failed(error: Throwable) {
                 file.delete()
+                motion?.restore()
+                if (decision.input.motionShutter != null && canCapture() && !analysisPaused &&
+                    (error !is ImageCaptureException || error.imageCaptureError == ImageCapture.ERROR_CAPTURE_FAILED)) {
+                    // Some devices advertise manual capture but reject this stream combination.
+                    decision = initial
+                    captureFrame()
+                    return
+                }
                 if (frames.isEmpty()) finish(Result.failure(error), "Capture failed. Try again.")
                 else saveFrames()
             }
@@ -701,7 +829,16 @@ class Lens(val activity: MainActivity) {
                 failed(e)
             }
         }
-        captureFrame()
+        if (shorter == null || motion == null) captureFrame()
+        else motion.prepare(shorter) { applied ->
+            if (!canCapture() || analysisPaused || photoMotion !== motion) {
+                motion.restore()
+                busy = false
+                return@prepare
+            }
+            if (applied) decision = CapturePlan.evaluate(initial.input.copy(motionShutter = shorter))
+            captureFrame()
+        }
     }
     fun close() {
         if (closed) return

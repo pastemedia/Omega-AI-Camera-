@@ -8,6 +8,8 @@ import androidx.compose.foundation.*
 import androidx.compose.foundation.gestures.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.*
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
@@ -16,13 +18,14 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.*
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.*
+import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.animation.core.*
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.*
 import androidx.compose.ui.viewinterop.AndroidView
-import kotlinx.coroutines.*
+import kotlinx.coroutines.delay
 import kotlin.math.*
 import java.util.Locale
 
@@ -262,6 +265,8 @@ private fun BoxScope.FinderOverlay(
     val supportsEv = l.iso == 0 && exposure.isExposureCompensationSupported
     val limits = exposure.exposureCompensationRange
     val latestMode by rememberUpdatedState(select)
+    val haptics = LocalHapticFeedback.current
+    val lock = l.focusLock
     var tap by remember(cam) { mutableStateOf<Offset?>(null) }
     var tick by remember(cam) { mutableIntStateOf(0) }
     var dragging by remember(cam) { mutableStateOf(false) }
@@ -282,64 +287,72 @@ private fun BoxScope.FinderOverlay(
         }, l.activity.mainExecutor)
     }
     val lastAdjust by rememberUpdatedState(::adjust)
-    // One gesture recognizer owns the preview. After a pinch, lifting a finger
-    // cannot trigger a mode change or an unintended tap to focus.
+    fun tapAt(point: Offset) {
+        if (l.focusLock != null) {
+            l.unlockFocus()
+        } else if (l.distance < 0f) {
+            tap = point
+            tick++
+            l.focus(point.x,point.y)
+        }
+    }
+    fun lockAt(point: Offset) {
+        if (l.focusLock != null) return
+        tap = null
+        // Avoid introducing a vibration into the recording.
+        if (l.canLockFocus && !l.video.active) haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+        l.lockFocus(point.x,point.y)
+    }
+    val action = when (lock?.locked) {
+        true -> "Unlock focus"
+        false -> "Cancel focus lock"
+        null -> "Focus at center"
+    }
     Box(Modifier.fillMaxSize().semantics {
         contentDescription = "Viewfinder"
+        val focusState = when (lock?.locked) {
+            true -> "Focus locked"
+            false -> "Focusing"
+            null -> null
+        }
+        if (focusState != null) stateDescription = focusState
         if (ready && supportsEv) {
-            stateDescription = "%+.1f EV".format(l.ev * exposure.exposureCompensationStep.toFloat())
+            val ev = "%+.1f EV".format(l.ev * exposure.exposureCompensationStep.toFloat())
+            stateDescription = if (focusState == null) ev else "$focusState, $ev"
             progressBarRangeInfo = ProgressBarRangeInfo(l.ev.toFloat(),limits.lower.toFloat()..limits.upper.toFloat(),
                 (limits.upper - limits.lower - 1).coerceAtLeast(0))
             setProgress { adjust(it.roundToInt()); true }
         }
-        if (ready) onClick("Focus at center") {
-            l.focus(l.view.width / 2f,l.view.height / 2f)
+        if (ready && (lock != null || l.distance < 0f)) onClick(action) {
+            tapAt(Offset(l.view.width / 2f,l.view.height / 2f))
+            true
+        }
+        if (ready && lock == null && l.canLockFocus) onLongClick("Lock focus at center") {
+            lockAt(Offset(l.view.width / 2f,l.view.height / 2f))
             true
         }
     }.pointerInput(cam,ready,supportsEv) {
         if (!ready) return@pointerInput
-        try {
-            awaitEachGesture {
-                val down = awaitFirstDown()
-                val initial = l.ev
-                var dx = 0f
-                var dy = 0f
-                var gesture = Gesture.TAP
-                do {
-                    val event = awaitPointerEvent()
-                    val p = event.changes.first()
-                    dx = p.position.x - down.position.x
-                    dy = p.position.y - down.position.y
-                    if (event.changes.size > 1) {
-                        gesture = Gesture.PINCH
-                        tap = null
-                        val factor = event.calculateZoom()
-                        if (factor != 1f) l.setMagnification(l.zoom * factor)
-                    } else if (gesture == Gesture.TAP && max(abs(dx),abs(dy)) > viewConfiguration.touchSlop) {
-                        gesture = if (abs(dx)>abs(dy)) Gesture.SWIPE else Gesture.EXPOSURE
-                    }
-                    if (gesture == Gesture.EXPOSURE && supportsEv) {
-                        dragging = true
-                        if (tap == null) tap=down.position
-                        val delta = (-dy / (size.height*.67f) * (limits.upper - limits.lower)).roundToInt()
-                        lastAdjust(initial + delta)
-                        tick++
-                    }
-                    event.changes.forEach { it.consume() }
-                } while (event.changes.any { it.pressed })
-                dragging = false
-                when (gesture) {
-                    Gesture.TAP -> {
-                        tap=down.position
-                        tick++
-                        l.focus(down.position.x,down.position.y)
-                    }
-                    Gesture.SWIPE -> if(abs(dx)>44.dp.toPx())
-                        l.mode.adjacent(if(dx<0) 1 else -1)?.let { latestMode(it) }
-                    else -> Unit
+        var initial = 0
+        finderGestures(
+            onTap = ::tapAt,
+            onHold = ::lockAt,
+            onZoom = { factor ->
+                tap = null
+                if (factor != 1f) l.setMagnification(l.zoom * factor)
+            },
+            onSwipe = { direction -> l.mode.adjacent(direction)?.let { latestMode(it) } },
+            onExposure = { point, fraction ->
+                if (supportsEv) {
+                    if (!dragging) initial = l.ev
+                    dragging = true
+                    if (tap == null && l.focusLock == null) tap = point
+                    lastAdjust(initial + (fraction * (limits.upper - limits.lower)).roundToInt())
+                    tick++
                 }
-            }
-        } finally { dragging = false }
+            },
+            onEnd = { dragging = false }
+        )
     })
     val video = l.mode == Mode.VIDEO
     Guides(l,guides.grid,guides.horizon,guides.histogram && !video,level)
@@ -350,9 +363,10 @@ private fun BoxScope.FinderOverlay(
                 .joinToString("  ·  ")
     } else {
         val plan = l.previewPlan
-        if (plan[Skill.COACH] && ready && tap == null)
+        if (plan[Skill.COACH] && ready && tap == null && lock == null)
             CoachOverlay(l.coach, if (guides.horizon) 0f else level)
         val hint = when {
+            lock != null -> ""
             plan[Skill.EXPOSURE] && ready && tap == null && !dragging -> plan.reason(Skill.EXPOSURE)
             plan.frames > 1 || plan[Skill.DEVICE] -> ""
             else -> l.scene?.hint(l.mode).orEmpty()
@@ -361,13 +375,25 @@ private fun BoxScope.FinderOverlay(
             listOf(plan.effect,evLabel.ifEmpty { hint }).filter(String::isNotEmpty).joinToString("  ·  ")
         }
     }
-    if (status.isNotEmpty() && left == 0) {
-        Text(status, Modifier.align(Alignment.TopCenter).padding(top=if (video) 58.dp else 12.dp)
-            .background(panel, RoundedCornerShape(8.dp)).padding(horizontal=10.dp,vertical=5.dp),
-            color=gold,fontSize=12.sp,lineHeight=15.sp,fontWeight=FontWeight.SemiBold)
+    val point = lock?.let { Offset(it.x,it.y) } ?: tap
+    if (point != null) {
+        FocusReticle(point, if (supportsEv) l.ev.toFloat() / max(1,max(limits.upper, -limits.lower)) else null,
+            locked = lock?.locked == true)
     }
-    tap?.let { point ->
-        FocusReticle(point, if (supportsEv) l.ev.toFloat() / max(1,max(limits.upper, -limits.lower)) else null)
+    if (left == 0 && (status.isNotEmpty() || lock != null)) {
+        val top = when {
+            lock != null && video -> 52.dp
+            lock != null -> 1.dp
+            video -> 58.dp
+            else -> 12.dp
+        }
+        Column(Modifier.align(Alignment.TopCenter).padding(top=top),
+            horizontalAlignment=Alignment.CenterHorizontally) {
+            if (lock != null) FocusBadge(lock.locked,ready,l::unlockFocus)
+            if (status.isNotEmpty()) Text(status,
+                Modifier.background(panel, RoundedCornerShape(8.dp)).padding(horizontal=10.dp,vertical=5.dp),
+                color=gold,fontSize=12.sp,lineHeight=15.sp,fontWeight=FontWeight.SemiBold)
+        }
     }
     if (left > 0) {
         Text(left.toString(), Modifier.align(Alignment.Center).semantics { liveRegion=LiveRegionMode.Polite },
@@ -387,14 +413,84 @@ private fun BoxScope.FinderOverlay(
 
 private enum class Gesture { TAP, SWIPE, EXPOSURE, PINCH }
 
+/** One owner for the preview. A hold, drag or pinch must never turn into a tap on lift. */
+internal suspend fun PointerInputScope.finderGestures(
+    onTap: (Offset) -> Unit, onHold: (Offset) -> Unit, onZoom: (Float) -> Unit,
+    onSwipe: (Int) -> Unit, onExposure: (Offset,Float) -> Unit, onEnd: () -> Unit
+) {
+    awaitEachGesture {
+        val down = awaitFirstDown()
+        val deadline = down.uptimeMillis + viewConfiguration.longPressTimeoutMillis
+        var gesture = Gesture.TAP
+        var dx: Float
+        try {
+            do {
+                val event = if (gesture == Gesture.TAP) {
+                    // Do not restart the long-press clock on small finger movements.
+                    val remaining = deadline - currentEvent.changes.first().uptimeMillis
+                    withTimeoutOrNull(remaining) { awaitPointerEvent() } ?: run {
+                        onHold(down.position)
+                        return@awaitEachGesture
+                    }
+                } else awaitPointerEvent()
+                if (event.changes.any { it.isConsumed }) return@awaitEachGesture
+                val p = event.changes.first()
+                val delta = p.position - down.position
+                dx = delta.x
+                if (event.changes.size > 1) {
+                    gesture = Gesture.PINCH
+                    onZoom(event.calculateZoom())
+                } else if (gesture == Gesture.TAP) {
+                    if (delta.getDistance() > viewConfiguration.touchSlop) {
+                        gesture = if (abs(dx)>abs(delta.y)) Gesture.SWIPE else Gesture.EXPOSURE
+                    } else if (p.uptimeMillis >= deadline) {
+                        // Coalesced input can deliver the final UP before the timer is dispatched.
+                        p.consume()
+                        onHold(down.position)
+                        return@awaitEachGesture
+                    }
+                }
+                if (gesture == Gesture.EXPOSURE) onExposure(down.position,-delta.y / (size.height*.67f))
+                event.changes.forEach { it.consume() }
+            } while (event.changes.any { it.pressed })
+            when (gesture) {
+                Gesture.TAP -> onTap(down.position)
+                Gesture.SWIPE -> if (abs(dx)>44.dp.toPx()) onSwipe(if (dx<0) 1 else -1)
+                else -> Unit
+            }
+        } finally { onEnd() }
+    }
+}
+
 @Composable
-private fun FocusReticle(point: Offset, exposure: Float?) {
+internal fun FocusBadge(locked: Boolean, enabled: Boolean, release: () -> Unit) {
+    val color = if (locked) Color.Black else gold
+    val action = if (locked) "Unlock focus" else "Cancel focus lock"
+    Box(Modifier.heightIn(min=48.dp).semantics { liveRegion=LiveRegionMode.Polite }
+        .clickable(enabled=enabled, onClickLabel=action, role=Role.Button, onClick=release),
+        contentAlignment=Alignment.Center) {
+        Row(Modifier.background(if (locked) gold else panel, RoundedCornerShape(7.dp))
+            .padding(horizontal=10.dp, vertical=5.dp), verticalAlignment=Alignment.CenterVertically,
+            horizontalArrangement=Arrangement.spacedBy(5.dp)) {
+            if (locked) Icon(Icons.Default.Lock,null,Modifier.size(14.dp),tint=color)
+            else CircularProgressIndicator(Modifier.size(12.dp),color=color,strokeWidth=1.5.dp)
+            Text(if (locked) "AF LOCK" else "Focusing…", color=color, fontSize=12.sp,
+                lineHeight=15.sp,fontWeight=FontWeight.Bold)
+            if (enabled) Text(if (locked) "Tap to unlock" else "Tap to cancel",
+                color=color.copy(alpha=.85f),fontSize=12.sp,lineHeight=15.sp)
+        }
+    }
+}
+
+@Composable
+private fun FocusReticle(point: Offset, exposure: Float?, locked: Boolean) {
     val entry = remember(point) { Animatable(1.24f) }
-    LaunchedEffect(point) { entry.animateTo(1f,tween(180)) }
+    LaunchedEffect(point,locked) { entry.animateTo(if (locked) .76f else 1f,tween(180)) }
     Canvas(Modifier.fillMaxSize()) {
         if (size.minDimension < 10f) return@Canvas
         val r = min(33.dp.toPx(), size.minDimension*.16f)*entry.value
         val center = Offset(point.x.coerceIn(r+2,size.width-r-2),point.y.coerceIn(r+2,size.height-r-2))
+        if (locked) drawRect(Color.Black.copy(.35f),center-Offset(r,r),Size(2*r,2*r),style=Stroke(2.5.dp.toPx()))
         drawRect(gold,center-Offset(r,r),Size(2*r,2*r),style=Stroke(1.dp.toPx()))
         if (exposure != null) {
             val side = if(center.x + r + 36.dp.toPx() > size.width) -1 else 1

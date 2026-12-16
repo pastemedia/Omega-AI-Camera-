@@ -99,13 +99,15 @@ internal class PreviewSampler(private val front: Boolean) {
             }
         }
 
-    fun request(view: PreviewView, faces: Boolean, deliver: (PreviewSample) -> Unit) {
+    fun request(view: PreviewView, faces: Boolean, motionOnly: Boolean = false, deliver: (PreviewSample) -> Unit) {
         val inverse = Matrix()
         val sensor = if (view.sensorToViewTransform?.invert(inverse) == true) {
             inverse.preScale(view.width.toFloat() / FACE_WIDTH, view.height.toFloat() / FACE_HEIGHT)
             inverse
         } else null
-        request.set(Request(sensor, faces, deliver))
+        val next = Request(sensor, faces, deliver)
+        // A movement check may be dropped on a slow stream. Never displace a full analysis.
+        if (motionOnly) request.compareAndSet(null, next) else request.set(next)
     }
 
     fun cancel() { request.set(null) }

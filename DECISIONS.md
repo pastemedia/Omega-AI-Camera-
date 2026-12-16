@@ -12,7 +12,17 @@ From the repository root, run the following command using the [Android build pre
 
     ./gradlew :app:testDebugUnitTest --tests 'studio.luma.DecisionReportTest'
 
-Open `app/build/reports/luma-decisions.html` in a browser. It works offline. The 23 examples use the Android decision code with simulated observations, settings, frame alignment results, colour samples and face checks. A filled dot means a condition was met or a skill was enabled. The camera can still reject a request, and a model may decide to skip a particular image. The examples measure neither image quality nor capture speed.
+Open `app/build/reports/luma-decisions.html` in a browser. It works offline. The 25 examples use the Android decision code with simulated observations, settings, frame alignment results, colour samples and face checks. A filled dot means a condition was met or a skill was enabled. The camera can still reject a request, and a model may decide to skip a particular image. The examples measure neither image quality nor capture speed.
+
+## Focus and shake protection
+
+**Locked focus** illustrates why a face entering the frame cannot take over after a hold. [FocusControl](app/src/main/java/studio/luma/FocusControl.kt) requests only AF with automatic cancellation disabled. CameraX must support the AF action at the point and report success. A failure, cancellation or timeout returns to normal camera focus. Late results cannot reinstate an old lock. The camera handles continuous focus where available. Luma cancels automatic face metering on motion while preserving the user’s lock.
+
+**Camera shake** shows the decision between ordinary preview samples. [ShakeMonitor](app/src/main/java/studio/luma/ShakeMonitor.kt) looks for sustained angular speed of at least 0.10 rad/s across 12 ms or more. A 650 ms hold avoids repeated changes. With an analysis stream, standard Photo and Portrait check for movement roughly every 200 ms while Motion protection is on. Only full samples qualify the scene for bursts. On a phone without a gyroscope, image motion still works. A lens without an analysis stream uses the regular thumbnail checks.
+
+[MotionExposure](app/src/main/java/studio/luma/MotionExposure.kt) requests optical stabilization and a fixed 30 fps auto-exposure range during movement where supported. For a single standard Photo or Portrait capture with zero EV, a compatible manual sensor and a settled automatic exposure within 250 ms, Luma targets 1/125 s for movement or 1/250 s for shake or at least 2× zoom. It balances shutter time against sensitivity, increasing ISO at most fourfold and never above ISO 1600. It skips this change if the shutter would shorten by less than 20%, the reading is stale, focus lock is pending, zoom just changed or there is extra gain after sensor capture. A 250 ms timeout falls back to auto exposure. The app restores automatic exposure before processing the JPEG. **Why this shot** reports requests. Check the camera JPEG metadata for actual values.
+
+Flash, forced HDR, Night, Pro and device extensions keep their own exposure paths. Video makes a separate stabilization and frame-rate request at binding. These changes use camera control rules. They do not change any model weights.
 
 ## Inputs and priorities
 
@@ -21,7 +31,8 @@ Compare **Protect highlights** with **Keep manual exposure** to see how the came
 | Situation | Decision |
 | --- | --- |
 | Starting the preview, changing cameras, zooming or missing a sample for over one second | Discard old observations. Automatic bursts wait for new evidence. |
-| Recent movement | Hold off automatic bursts for 1.8 seconds. Request the fixed 30 fps auto-exposure range in Photo where supported. |
+| Recent movement | Image motion holds off automatic bursts for 1.8 seconds. Gyroscope movement also vetoes automatic bursts. Request shorter exposures where supported in standard Photo and Portrait. |
+| Focus lock | Suppress automatic face metering, Auto Night and exposure advice until release. Exposure remains independent. |
 | Focus tap | Give manual focus priority over face metering and Auto Night for six seconds. |
 | Device HDR, Night or Portrait extension active | Let the phone handle capture. Skip Luma stacking. Soft light and requested edits can run on a separate copy. |
 | Pro mode | Retain camera output. Use RAW + JPEG only when bound. DNG development requires RAW and user opt-in. |

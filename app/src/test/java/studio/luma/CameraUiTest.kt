@@ -12,6 +12,7 @@ import androidx.activity.compose.setContent
 import androidx.camera.core.Camera
 import androidx.camera.core.CameraInfo
 import androidx.camera.core.CameraControl
+import androidx.camera.core.FocusMeteringResult
 import androidx.concurrent.futures.CallbackToFutureAdapter
 import androidx.compose.ui.geometry.Offset
 import androidx.camera.core.ExposureState
@@ -48,6 +49,7 @@ private inline fun <reified T> stub(crossinline answer: (String) -> Any?): T =
         }
     } as T
 
+@android.annotation.SuppressLint("RestrictedApi")
 private fun previewCamera(): Camera {
     val exposure = stub<ExposureState> {
         when (it) {
@@ -67,6 +69,7 @@ private fun previewCamera(): Camera {
     val info = stub<CameraInfo> {
         when (it) {
             "hasFlashUnit" -> true
+            "isFocusMeteringSupported" -> true
             "getExposureState" -> exposure
             "getZoomState" -> zoom
             else -> error(it)
@@ -74,6 +77,14 @@ private fun previewCamera(): Camera {
     }
     val control = stub<CameraControl> {
         when (it) {
+            "startFocusAndMetering" -> CallbackToFutureAdapter.getFuture<FocusMeteringResult> { reply ->
+                reply.set(FocusMeteringResult.create(true))
+                "mock AF"
+            }
+            "cancelFocusAndMetering" -> CallbackToFutureAdapter.getFuture<Void> { reply ->
+                reply.set(null)
+                "release AF"
+            }
             "setExposureCompensationIndex", "setZoomRatio" ->
                 CallbackToFutureAdapter.getFuture<Int> { reply -> reply.set(0); "mock camera" }
             else -> error(it)
@@ -126,6 +137,40 @@ class CameraUiTest {
             }
         }
         directory.resolve("$name.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG,100,it) }
+    }
+
+    @Test fun focusLockSurvivesExposureAndReleasesOnTapZoomAndPause() = with(compose) {
+        val lens = showCamera()
+        try {
+            val finder = onNodeWithContentDescription("Viewfinder")
+            for (mode in listOf(Mode.AUTO,Mode.VIDEO)) {
+                runOnIdle {
+                    lens.mode = mode
+                    lens.zoom = 1f
+                    lens.lensHasAf = true
+                    lens.video.graded = mode == Mode.VIDEO
+                }
+                val size = finder.fetchSemanticsNode().size
+                runOnIdle { lens.view.layout(0,0,size.width,size.height) }
+                finder.performTouchInput { longClick(center) }
+                onNodeWithText("AF LOCK").assertIsDisplayed()
+                mainClock.advanceTimeBy(7_000)
+                render(if (mode == Mode.VIDEO) "focus-video" else "focus-photo")
+                // The bottom of the video frame contains the mode strip.
+                finder.performTouchInput { swipe(center, Offset(center.x, center.y * .55f)) }
+                runOnIdle {
+                    assertTrue("AF lock lost in $mode", lens.focusLock?.locked == true)
+                    assertTrue("EV drag ignored in $mode", lens.ev > 0)
+                }
+                finder.performTouchInput { click(center) }
+                onNodeWithText("AF LOCK").assertDoesNotExist()
+                finder.performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnLongClick)
+                onNodeWithText("AF LOCK").assertIsDisplayed()
+                if (mode == Mode.AUTO) onNodeWithContentDescription("Zoom 2 times").performClick()
+                else runOnIdle { lens.pauseCamera() }
+                runOnIdle { assertNull(lens.focusLock); lens.ev = 0 }
+            }
+        } finally { runOnUiThread { lens.close() } }
     }
 
     @Test fun pinchAndExposureGesturesAreIndependent() = with(compose) {

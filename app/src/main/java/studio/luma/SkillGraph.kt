@@ -27,7 +27,10 @@ internal data class CaptureInputs(
     val look: Look? = null,
     val coaching: Boolean = true,
     val tapPriority: Boolean = false,
-    val supportsFastAe: Boolean = false
+    val supportsFastAe: Boolean = false,
+    val focusLocked: Boolean = false,
+    val supportsMotionShutter: Boolean = false,
+    val motionShutter: MotionShutter? = null
 )
 
 internal enum class Skill(val label: String) {
@@ -141,9 +144,11 @@ internal class CapturePlan private constructor(
                 else -> null
             }
         }
-        rule(MOTION, "Recent movement calls for the camera's 30 fps exposure range.") {
+        rule(MOTION, "Recent movement calls for shorter exposures where light and hardware allow.") {
             when {
-                active(DEVICE) || !photo || !c.supportsFastAe -> "A fixed exposure range is unavailable in this mode."
+                active(DEVICE) || !(photo || portrait) || editing -> "The active mode controls exposure."
+                active(FLASH) || (photo && c.hdr == HdrMode.ON) -> "Flash or forced HDR has priority."
+                !c.supportsFastAe && !(c.supportsMotionShutter && c.baseEv == 0) -> "Faster exposure is unavailable."
                 !s.fresh || !s.motion -> "No recent movement calls for a faster exposure."
                 else -> null
             }
@@ -151,7 +156,9 @@ internal class CapturePlan private constructor(
         rule(METER, "Allow face metering when the subject changes position.") {
             when {
                 !active(FACE) || !(photo || portrait) -> "No eligible face target."
+                c.focusLocked -> "Focus is locked at your selected distance."
                 c.tapPriority -> "Your focus tap has priority."
+                s.motion -> "Let continuous autofocus follow the changing scene."
                 else -> null
             }
         }
@@ -195,7 +202,7 @@ internal class CapturePlan private constructor(
                 hdr || c.hdr == HdrMode.ON -> "Luma HDR takes priority."
                 flash -> "Flash calls for a single exposure."
                 !dark -> if (s.motion) "Movement could blur a stack." else reason(DARK)
-                c.tapPriority -> "Your focus tap has priority."
+                c.tapPriority || c.focusLocked -> "Your focus choice has priority."
                 face -> "A recent face could move across the burst."
                 !s.facesChecked -> "Auto Night needs a recent face check."
                 else -> null
@@ -207,7 +214,7 @@ internal class CapturePlan private constructor(
                 !active(COACH) || !photo -> "Exposure advice follows the Photo framing coach."
                 !active(STEADY) -> "Wait for a steady preview."
                 active(DEVICE) || active(FLASH) || active(HDR) || active(NIGHT) -> "Capture processing has priority."
-                active(FACE) || c.tapPriority || c.baseEv != 0 -> "Subject metering or your exposure choice has priority."
+                active(FACE) || c.tapPriority || c.focusLocked || c.baseEv != 0 -> "Subject metering or your exposure choice has priority."
                 s.meterAdvice != -1 && s.meterAdvice != 1 -> "No consistent exposure correction is indicated."
                 !c.evStep.isFinite() || c.evStep <= 0f || s.meterAdvice !in c.evRange -> "Exposure adjustment unavailable."
                 else -> null

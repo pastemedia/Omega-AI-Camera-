@@ -124,7 +124,7 @@ class MainActivity: ComponentActivity() {
             val observer = LifecycleEventObserver { _, event ->
                 if (event == Lifecycle.Event.ON_PAUSE) {
                     shutterKeys.clear()
-                    lens.video.stop()
+                    lens.pauseCamera()
                 }
                 if (event == Lifecycle.Event.ON_RESUME &&
                     checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
@@ -153,7 +153,14 @@ class MainActivity: ComponentActivity() {
                 onDispose { sensor.disable() }
             }
             LaunchedEffect(lens, lens.mode) {
-                if (lens.mode != Mode.VIDEO) while (true) { delay(600); lens.analyse() }
+                if (lens.mode != Mode.VIDEO) while (true) {
+                    // Keep the coach and burst cadence. Only motion needs the intervening frames.
+                    if (lens.motionProtection && (lens.mode == Mode.AUTO || lens.mode == Mode.PORTRAIT)) {
+                        repeat(2) { delay(200); lens.checkMotion() }
+                        delay(200)
+                    } else delay(600)
+                    lens.analyse()
+                }
             }
         }
         CameraScreen(lens,level,active,shoot = { lens.shoot(rotation) })

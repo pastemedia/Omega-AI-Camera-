@@ -68,6 +68,7 @@ fun Lens.restoreCameraSettings() {
     nativeBlur = prefs.getBoolean("nativeBlur", false)
     depthEnabled = prefs.getBoolean("depthEnabled", true)
     softLight = prefs.getBoolean("softLight", true)
+    motionProtection = prefs.getBoolean("motionProtection", true)
     denoiseEnabled = prefs.getBoolean("denoiseEnabled", true)
     developDng = prefs.getBoolean("developDng", false)
     enhance = prefs.getBoolean("enhance", true)
@@ -89,6 +90,7 @@ fun Lens.persistCameraSettings() {
         .putBoolean("nativeBlur", nativeBlur)
         .putBoolean("depthEnabled", depthEnabled)
         .putBoolean("softLight", softLight)
+        .putBoolean("motionProtection", motionProtection)
         .putBoolean("denoiseEnabled", denoiseEnabled)
         .putBoolean("developDng", developDng)
         .putBoolean("enhance", enhance)
@@ -139,13 +141,14 @@ fun CameraSettings(l: Lens, guides: GuidePrefs, dismiss: () -> Unit) {
                 Note(if (l.video.graded) "Soft light lifts shadows, softens contrast and reduces grain in CINE video. It also adjusts enhanced photos."
                     else "To use Soft light for video, tap STD in the viewfinder to switch to CINE.")
                 Note("CINE applies a film look and AI colour and exposure smoothing to the preview and saved video. Choose STD for the camera’s original colours. Each take saves one clip.")
-                Note("24 fps and Steady show requests made to the camera. Actual frame rate and stabilization depend on the lens and light.")
+                Note("Steady requests stabilization and may crop the edges. CINE requests 24 fps and STD requests 30 fps where available. Actual results depend on the lens and light.")
                 Note("Sound starts off. Tap the microphone before recording to enable it. Either volume button starts or stops the recording.")
             } else {
                 Note("The coach suggests framing and tilt adjustments in Photo and Portrait. In Photo, exposure hints can also suggest a slide up or down.")
                 ModeSettings(l)
                 Note("Swipe to change modes. Tap to focus, slide vertically for exposure and pinch to zoom. Either volume key takes a photo.")
             }
+            Note("Hold a subject to lock focus on supported lenses. Tap the viewfinder to release. Leave focus unlocked for subjects moving toward or away from you.")
             Row(Modifier.fillMaxWidth().padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                 AboutButton()
                 Spacer(Modifier.weight(1f))
@@ -221,6 +224,13 @@ private fun ModeSettings(l: Lens) {
                 InsetLine()
                 SoftLightSetting(l)
             }
+            if (!l.deviceProcessing && (l.mode == Mode.AUTO || l.mode == Mode.PORTRAIT)) {
+                InsetLine()
+                Setting("Motion protection", Mark.MOTION, l.motionProtection, !l.busy) {
+                    l.motionProtection = it
+                    save(true)
+                }
+            }
             if (showNoise) {
                 InsetLine()
                 Setting("AI noise reduction", Mark.DENOISE, l.denoiseEnabled, !l.busy) {
@@ -266,6 +276,10 @@ private fun ModeSettings(l: Lens) {
         }
     }
     if (l.mode != Mode.PRO) {
+        if (l.mode == Mode.AUTO || l.mode == Mode.PORTRAIT) {
+            if (l.deviceProcessing) Note("Your phone controls exposure in this mode. Turn off device processing to use Motion protection.")
+            else if (l.motionProtection) Note("Motion protection detects camera shake and subject movement. A faster shutter can add grain in low light.")
+        }
         if (l.enhance) Note("Soft light lifts shadows and softens contrast on enhanced photos and CINE video.")
         Note("Tap the three circles above the viewfinder for styles, face retouch and filters. Edit the latest JPEG from photo review.")
     }
@@ -323,7 +337,7 @@ private fun Setting(label: String, mark: Mark, checked: Boolean, enabled: Boolea
     }
 }
 
-private enum class Mark { COACH, GRID, LEVEL, HISTOGRAM, COPY, HDR, NIGHT, FACE, DEPTH, SOFT_LIGHT, DENOISE, RAW }
+private enum class Mark { COACH, GRID, LEVEL, HISTOGRAM, COPY, HDR, NIGHT, FACE, DEPTH, SOFT_LIGHT, MOTION, DENOISE, RAW }
 
 @Composable
 private fun Symbol(mark: Mark) {
@@ -350,6 +364,12 @@ private fun Symbol(mark: Mark) {
             Mark.NIGHT -> { drawCircle(Color.White, 9*unit); drawCircle(card, 8*unit, point(16,8)) }
             Mark.FACE -> { ring(12,7,4); drawArc(Color.White, 180f, 180f, false, point(4,14),
                 androidx.compose.ui.geometry.Size(16*unit,14*unit), style = pen) }
+            Mark.MOTION -> {
+                ring(15,12,6)
+                line(3,7,6,7)
+                line(1,12,6,12)
+                line(3,17,6,17)
+            }
             Mark.SOFT_LIGHT -> {
                 ring(12,12,5)
                 repeat(8) { rotate(it * 45f) { line(12,2,12,4) } }

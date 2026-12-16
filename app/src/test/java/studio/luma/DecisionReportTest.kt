@@ -36,6 +36,9 @@ class DecisionReportTest {
                     .put("parents",JSONArray(d.parents.map { it.name })))
             }
             val result = when {
+                focus == METER && input.focusLocked -> p.reason(METER)
+                focus == MOTION && input.motionShutter != null ->
+                    p.notes("Saved").first { it.title == "Motion protection" }.detail
                 focus == SPACING -> p.notes("Saved").first { it.title == "HDR spacing" }.detail
                 focus == BALANCE || focus == EXPOSURE || focus == SOFT -> p.reason(focus)
                 focus == RETOUCH -> p.reason(RETOUCH)
@@ -112,6 +115,11 @@ class DecisionReportTest {
             camera.copy(mode=Mode.PRO,rawBound=true,develop=true), DEVELOP)
         scene("Preview just opened", "Photo mode has no recent observations. Automatic bursts wait.",
             camera.copy(scene=SceneEvidence()), STEADY, expected=false)
+        scene("Locked focus", "You held a subject until focus was confirmed. A new face enters the frame.",
+            camera.copy(scene=face, focusLocked=true), METER, expected=false)
+        scene("Camera shake", "The phone moved between preview frames. The last reading was 1/60 s at ISO 200.",
+            camera.copy(scene=light.withShake(true), supportsMotionShutter=true,
+                motionShutter=MotionShutter(4_166_667,800)), MOTION)
         val template = File("../tools/decision-viewer.html").readText()
         val marker = "__TRACES_JSON__"
         assertTrue(marker in template)
@@ -119,6 +127,6 @@ class DecisionReportTest {
         val report = File("build/reports/luma-decisions.html")
         report.parentFile?.mkdirs()
         report.writeText(template.replace(marker,json))
-        assertEquals(23, JSONArray(json).length())
+        assertEquals(25, JSONArray(json).length())
     }
 }

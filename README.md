@@ -1,4 +1,4 @@
-# Luma AI Camera 3.7
+# Luma AI Camera 3.8
 
 | Credit | Details |
 | --- | --- |
@@ -10,7 +10,16 @@ Luma is a photo and video camera for Android 10 or newer. Open **About Luma** on
 
 ## Install
 
-Open `Luma-3.7-debug.apk` on the phone and select **Install** or **Update**. If Android asks, allow installs from that file manager temporarily and disable the permission afterwards. This is a debug build for evaluation. Developers can also use `adb install -r Luma-3.7-debug.apk`. The package name is `studio.luma.camera`. Locally rebuilt APKs may use a different signing key.
+Open `Luma-3.8-debug.apk` on the phone and select **Install** or **Update**. If Android asks, allow installs from that file manager temporarily and disable the permission afterwards. This is a debug build for evaluation. Developers can also use `adb install -r Luma-3.8-debug.apk`. The package name is `studio.luma.camera`. Locally rebuilt APKs may use a different signing key.
+
+## Focus and motion
+
+- **For a fixed distance**, press and hold the subject until the yellow **AF LOCK** appears. The lock stays through photo captures and video recording. You can recompose or slide vertically to change exposure. Tap the viewfinder or badge to unlock. Tap while **Focusing…** to cancel. Zooming, switching cameras or modes, rebinding the camera, selecting manual focus or leaving the app releases the lock.
+- **For an approaching or receding subject**, leave focus unlocked so continuous autofocus can adjust on supported lenses. Luma releases its automatic face focus during movement. A short tap can temporarily prioritize a point. Pressing and holding fixes the focus distance and cannot track changes in subject distance.
+- **For handheld photos**, Motion protection starts on in standard Photo and Portrait. It checks the preview for subject movement and uses the gyroscope when available. On supported lenses Luma requests optical stabilization and a faster shutter. Faster exposures can add grain. Turn off **Motion protection** in settings for a comparison. With **Device HDR** or **Use device portrait** on, the phone controls exposure. Turn off the device mode to use Luma’s motion controls.
+- **For handheld video**, CINE and STD request stabilization when available. The camera may crop the edges. Try STD in good light for a 30 fps request. For both modes the actual shutter speed depends on the phone and lighting.
+
+AF LOCK reflects a successful CameraX focus result. Fixed-focus cameras, extensions and scenes with little contrast can restrict focusing. Stabilization reduces camera movement within the lens or sensor’s limits. Fast motion and dim light can still cause blur. See [the capture rules](DECISIONS.md#focus-and-shake-protection) for limits and fallbacks.
 
 ## Automatic Soft light
 
@@ -29,7 +38,7 @@ The [Soft light training report](training/soft/README.md) describes the 19,728 t
 3. Tap the red button or press a volume key to start and stop. Check the time counter. During the take you can tap to focus, slide vertically for exposure or pinch to zoom. The model lets the camera settle after deliberate adjustments. Choose the lens, grade and audio before starting. Back or leaving the camera stops recording.
 4. Tap the play thumbnail to open your latest clip in an installed video player. Each take saves **one MP4** under **Movies/Luma**. The CINE look is baked into the recording. Choose STD if you want an ungraded source for editing later.
 
-Luma prefers 1080p and negotiates an available resolution. CINE requests fixed 24 fps and stabilization where advertised. The badges show camera requests. The camera can vary cadence and stabilization, and a compatibility retry uses automatic frame rate. Unsupported processing falls back to STD with a message. If processing fails during a take, check the interrupted clip before recording again. These modes produce SDR video. There is no log, RAW or HDR video output.
+Luma prefers 1080p and negotiates an available resolution. CINE requests fixed 24 fps and STD requests fixed 30 fps where advertised. Both try stabilization, shared with the preview where supported. The badges show camera requests. The camera can vary cadence and stabilization. A compatibility retry removes both requests. Unsupported processing falls back to STD with a message. If processing fails during a take, check the interrupted clip before recording again. These modes produce SDR video. There is no log, RAW or HDR video output.
 
 The [video training report](training/video/README.md) covers the licensed source clips, synthetic camera errors, measured gains and limitations. The creative look is hand-tuned. A small on-device neural network estimates changes in brightness, colour and contrast over time. It can also react to intentional lighting changes. No footage leaves the phone for training.
 
@@ -66,7 +75,7 @@ Four small models add exposure advice, variable Auto HDR exposures, Auto balance
 
 **Why this shot** appears when you tap the latest photo. It explains the capture choice, the number of usable frames for a burst, relevant processing decisions and the files saved. These notes stay in memory for the latest shot of the session. Luma omits them from shared images.
 
-See [how Luma chooses camera skills](DECISIONS.md) to trace 23 simulated scenes in the offline viewer.
+See [how Luma chooses camera skills](DECISIONS.md) to trace 25 simulated scenes in the offline viewer.
 
 ## AI noise reduction
 
@@ -81,7 +90,7 @@ With **Soft light** off, Luma uses the earlier [photo denoiser](training/README.
 The viewfinder has a fixed shutter, a centered mode strip and a row of zoom stops based on the lens range. The automatic camera mode is now called **Photo**. Read the [UI and performance audit](AUDIT.md) for implementation details and remaining device checks.
 
 - Swipe left or right across the preview or the mode strip. Tap a visible mode to go there directly.
-- Tap to focus. Slide vertically in the viewfinder to change exposure where supported. A yellow square and sun show the focus point and exposure adjustment. Pinch to zoom or tap a zoom ratio.
+- Tap to focus. Hold to lock focus and tap to release. Slide vertically in the viewfinder to change exposure where supported. A yellow square and sun show the focus point and exposure adjustment. Pinch to zoom or tap a zoom ratio.
 - Press either volume button once to shoot. Tap the timer to cycle through 3 seconds, 10 seconds and off. To cancel the countdown, tap the square stop button or press Back. Leaving the camera cancels it as well.
 - Tap the sliders at the upper right for settings. The app remembers selected guides, processing preferences and supported RAW settings. Flash and self-timer choices are temporary.
 - Tap the last photo, then pinch or double-tap to zoom. Drag to pan, tap once to hide the controls, or switch versions to inspect the same area.
@@ -153,3 +162,5 @@ Luma uses Kotlin, Jetpack Compose, CameraX, Camera2 interop, bundled ML Kit mode
 15. Try denied and revoked microphone access, recording without sound, repeated stop, interruptions, low storage and playback. Confirm that no recording continues in the background. Test a long take for thermal throttling and encoder backpressure. Check that a failed Cinema effect returns to standard recording and that Photo mode still works.
 16. Record neutral charts, backlit faces, pans across mixed lighting, deliberate exposure changes, flickering light and fast movement. Inspect colour shifts, skin tones and clipped details in exported files. Compare matched takes with independent viewers before drawing conclusions about image quality.
 17. Toggle Soft light and check persistence across Photo, Night, Portrait and CINE. Compare the original, frozen preview and enhanced copy of a dim textured subject, a bright sky and a backlit face. Test motion, cuts, a focus tap and a slow pan from shadows into daylight. Inspect the recorded file for exposure pumping, detail loss, dropped frames and heating. Verify STD and Pro bypass the adjustment.
+18. Lock on near text, wait ten seconds and recompose with a distant background or a face entering the scene. Take two photos, then repeat before and during video recording. Check exposure drags, tap release, zoom, camera changes, manual focus, interruptions, unsuccessful locks and fixed-focus lenses. Verify continuous focus resumes when the subject approaches.
+19. Compare Motion protection on and off with a moving target and handheld shake in daylight and indoor light. Check original JPEG EXIF against the requests in **Why this shot**. Compare sharpness, noise, shutter delay, exposure recovery, burst suppression and video stabilization crop. Include a lens without manual sensor control and a phone without a gyroscope.
