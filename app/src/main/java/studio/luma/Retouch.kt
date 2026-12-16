@@ -10,8 +10,6 @@ import android.util.Log
 import java.nio.FloatBuffer
 import java.nio.LongBuffer
 
-data class Look(val style: PhotoStyle = PhotoStyle.NATURAL, val strength: Float = .75f)
-
 internal fun decodeRecipe(values: FloatArray): FloatArray? {
     if (values.size != 21 || values.any { !it.isFinite() }) return null
     // The first 17 outputs are sigmoid values from the quantized network.

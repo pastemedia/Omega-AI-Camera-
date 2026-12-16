@@ -36,6 +36,46 @@ internal fun ContentResolver.publish(name: String, write: (OutputStream) -> Unit
     }
 }
 
+/** Decode the underlying file with orientation applied. Never write the camera original. */
+private fun workingBitmap(source: ImageDecoder.Source, burst: Boolean = false): Bitmap {
+    val bitmap = ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
+        val size = info.size
+        val heap = Runtime.getRuntime().maxMemory()
+        val limit = if (burst) min(12_000_000L, heap/24) else min(16_000_000L, heap/16)
+        val scale = sqrt(limit.toDouble() / (size.width.toLong()*size.height))
+        if (scale < 1) decoder.setTargetSize(max(1, (size.width*scale).toInt()), max(1, (size.height*scale).toInt()))
+        decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+        decoder.isMutableRequired = true
+        decoder.setTargetColorSpace(ColorSpace.get(ColorSpace.Named.SRGB))
+    }
+    // A gain map belongs to the original SDR image and cannot be reused on edited pixels.
+    if (Build.VERSION.SDK_INT >= 34 && bitmap.hasGainmap()) bitmap.setGainmap(null)
+    return bitmap
+}
+
+/** Review is a separate user action, including when the source was a Pro JPEG. */
+internal fun saveEditedCopy(context: Context, shot: Shot, source: Uri, look: Look): Shot {
+    require(source != shot.raw && (source == shot.original || source == shot.result))
+    val plan = CapturePlan.forEdit(look)
+    if (!plan[Skill.EDITS]) return shot.copy(message = "No edits selected")
+    val resolver = context.contentResolver
+    val bitmap = workingBitmap(ImageDecoder.createSource(resolver, source))
+    try {
+        val edits = PhotoEdits(context, bitmap).apply(bitmap, plan)
+        if (!edits.changed) return shot.copy(message = edits.notes.firstOrNull()?.detail ?: "No changes applied")
+        val uri = resolver.publish("Luma_${System.currentTimeMillis()}_edit") {
+            check(bitmap.compress(Bitmap.CompressFormat.JPEG, 96, it))
+        }
+        val base = if (source == shot.original) "the original JPEG" else "the displayed copy"
+        val notes = shot.decisions.takeWhile { it.title != "Review edit" } +
+            CaptureNote("Review edit", "The latest edit started from $base. Previous files are unchanged.") +
+            edits.notes + CaptureNote("Edited result", "Saved a separate JPEG in DCIM/Luma.")
+        return shot.copy(result = uri, label = "Edited", message = "Edited copy saved", decisions = notes)
+    } finally {
+        bitmap.recycle()
+    }
+}
+
 internal fun savePhoto(context: Context, file: File, extras: List<File>, plan: CapturePlan): Shot {
     val bracketed = plan[Skill.HDR]
     val night = plan[Skill.NIGHT]
@@ -44,21 +84,8 @@ internal fun savePhoto(context: Context, file: File, extras: List<File>, plan: C
     val original = resolver.publish(name + "_original") { out -> file.inputStream().use { it.copyTo(out) } }
     if (!plan.makeCopy) return Shot(original, original, "Saved", decisions = plan.notes("Camera JPEG saved."))
     return runCatching {
-        val bitmap = ImageDecoder.decodeBitmap(ImageDecoder.createSource(file)) { decoder, info, _ ->
-            val size = info.size
-            val heap = Runtime.getRuntime().maxMemory()
-            val limit = if (extras.isEmpty()) min(16_000_000L, heap/16) else min(12_000_000L, heap/24)
-            val scale = sqrt(limit.toDouble() / (size.width.toLong()*size.height))
-            if (scale < 1) decoder.setTargetSize((size.width*scale).toInt(), (size.height*scale).toInt())
-            decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
-            decoder.isMutableRequired = true
-            decoder.setTargetColorSpace(ColorSpace.get(ColorSpace.Named.SRGB))
-        }
+        val bitmap = workingBitmap(ImageDecoder.createSource(file), extras.isNotEmpty())
         try {
-            // Processing changes the SDR pixels. Reusing their old Ultra HDR
-            // gain map would corrupt highlights on HDR displays. The published
-            // camera original keeps the complete file and metadata.
-            if (Build.VERSION.SDK_INT >= 34 && bitmap.hasGainmap()) bitmap.setGainmap(null)
             val merged = when {
                 bracketed -> fuseHdr(bitmap, extras)
                 night -> stackNight(bitmap, extras)
@@ -67,17 +94,22 @@ internal fun savePhoto(context: Context, file: File, extras: List<File>, plan: C
             val resolved = plan.afterFusion(merged)
             val trace = ProcessingTrace()
             if (!processPhoto(context, bitmap, resolved, trace))
-                return Shot(original, original, "No person detected · Original saved",
-                    decisions = resolved.notes("No person was detected. Only the original JPEG was saved."))
+                return Shot(original, original, "Blur unavailable · Original saved",
+                    decisions = resolved.notes("Only the original JPEG was saved.", trace))
+            if (!resolved[Skill.SOFTWARE] && !trace.edits.changed)
+                return Shot(original, original, "Original saved · No edits applied",
+                    decisions = resolved.notes("Only the camera JPEG was needed.", trace))
             val result = resolver.publish(name) { check(bitmap.compress(Bitmap.CompressFormat.JPEG, 96, it)) }
             val status = when {
                 bracketed && merged > 0 -> "HDR · ${merged+1} frames combined"
                 bracketed -> "HDR unavailable · Single frame saved"
                 merged > 0 -> "Night · ${merged+1} frames combined"
                 night -> "Night · Single frame saved"
+                trace.blurSkipped -> "Edits saved without background blur"
                 else -> "Saved with original"
             }
-            Shot(original, result, status, label = resolved.style?.style?.title ?: "Enhanced",
+            Shot(original, result, status, label = trace.edits.appliedFilter?.title
+                ?: resolved.style?.style?.title ?: if (trace.edits.retouched) "Retouched" else "Enhanced",
                 decisions = resolved.notes("Original and processed JPEGs saved.", trace))
         } finally { bitmap.recycle() }
     }.getOrElse {
@@ -109,31 +141,43 @@ private fun subject(photo: Bitmap): Bitmap? {
 
 // Work one row at a time so full camera frames do not require several full-size copies.
 internal fun processPhoto(
-    context: Context, photo: Bitmap, plan: CapturePlan, trace: ProcessingTrace = ProcessingTrace()
+    context: Context, photo: Bitmap, plan: CapturePlan, trace: ProcessingTrace = ProcessingTrace(),
+    personMask: (Bitmap) -> Bitmap? = ::subject
 ): Boolean {
     require(plan.merged != null)
     val mode = plan.processingMode
     val blur = plan.input.blur
-    val look = plan.style
-    if (!plan[Skill.TONE] && look == null) return true
+    if (!plan[Skill.TONE] && !plan[Skill.EDITS]) return true
     val w = photo.width
     val h = photo.height
     val mask = if (plan[Skill.MASK]) {
-        val person = subject(photo) ?: return false
+        val person = try {
+            personMask(photo)
+        } catch (e: InterruptedException) {
+            Thread.currentThread().interrupt()
+            throw e
+        } catch (e: Exception) {
+            android.util.Log.w("Luma", "Portrait mask unavailable", e)
+            null
+        } catch (_: LinkageError) {
+            null
+        }
+        if (person == null) {
+            trace.blurSkipped = true
+            // A failed person mask cannot veto independently selected edits.
+            // Leave the scene intact when none of those edits actually apply.
+            if (!plan[Skill.EDITS]) return false
+            return PhotoEdits(context, photo).apply(photo, plan, trace.edits).changed
+        }
         trace.maskUsed = true
         if (plan[Skill.DEPTH]) refinePortraitDepth(context, photo, person).also {
             trace.depthUsed = it !== person
         } else person
     } else null
-    val sample = Bitmap.createScaledBitmap(photo, 100, 100, true)
-    val pixels = IntArray(10000)
-    sample.getPixels(pixels,0,100,0,0,100,100)
-    if (sample !== photo) sample.recycle()
-    val renderer = look?.let {
-        StyleRenderer(it.style, pixels, it.strength, Retouch.predict(context, photo, it.style), w, h)
-    }
+    val pixels = sampleColours(photo)
+    val renderer = if (plan[Skill.EDITS])
+        PhotoEdits(context, photo, pixels).prepare(photo, plan, trace.edits) else null
     // A phone-processed JPEG or a fused bracket already has its own tone mapping.
-    trace.styleUsed = renderer != null
     val tone = if (plan[Skill.TONE]) Tone(Scene(pixels).average, mode == Mode.NIGHT) else null
     if (tone == null) {
         if (renderer != null) photo.transformBands { pixel, x, y -> renderer.render(pixel, x, y) }

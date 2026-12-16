@@ -92,10 +92,7 @@ class Lens(val activity: MainActivity) {
     private val prefs = activity.getSharedPreferences("capture", android.content.Context.MODE_PRIVATE)
     var coaching by mutableStateOf(prefs.getBoolean("coaching", true))
         private set
-    var look by mutableStateOf(Look(
-        PhotoStyle.entries.getOrNull(prefs.getInt("style", 0)) ?: PhotoStyle.NATURAL,
-        prefs.getFloat("intensity", .75f).coerceIn(0f, 1f)
-    ))
+    var look by mutableStateOf(Look.restore(prefs))
         private set
     var softwareHdr by mutableStateOf(HdrMode.AUTO)
     var hdr by mutableStateOf(true)
@@ -107,9 +104,9 @@ class Lens(val activity: MainActivity) {
     }
 
     fun chooseLook(value: Look) {
-        look = value
-        enhance = true
-        prefs.edit().putInt("style", value.style.ordinal).putFloat("intensity", value.strength).apply()
+        look = value.normalized()
+        if (look.hasEdits) enhance = true
+        look.save(prefs)
         persistCameraSettings()
     }
 

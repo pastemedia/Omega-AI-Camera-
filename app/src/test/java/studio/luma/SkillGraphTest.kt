@@ -111,7 +111,7 @@ class SkillGraphTest {
             }
             if (p[DEVICE]) assertTrue(!p[SOFTWARE] && !p[MASK] && !p[DENOISE] && p.frames == 1)
             if (p[DENOISE]) assertTrue(p[TONE] && input.denoise)
-            assertEquals(p[SOFTWARE] || p[STYLE],p.makeCopy)
+            assertEquals(p[SOFTWARE] || p[EDITS],p.makeCopy)
         }
     }
 

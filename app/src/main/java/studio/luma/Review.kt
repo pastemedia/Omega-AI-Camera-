@@ -3,6 +3,7 @@ package studio.luma
 import android.content.ClipData
 import android.content.ContentResolver
 import android.content.Intent
+import android.graphics.Bitmap
 import android.graphics.ImageDecoder
 import android.net.Uri
 import android.util.Size as AndroidSize
@@ -41,6 +42,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.*
 import kotlin.math.*
 
@@ -93,6 +96,7 @@ private fun decodeReview(resolver: ContentResolver, uri: Uri): ReviewImage {
         ImageDecoder.decodeBitmap(ImageDecoder.createSource(resolver,uri)) { decoder, info, _ ->
             val w = info.size.width
             val h = info.size.height
+            decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
             dimensions = "$w × $h"
             // Keep both previews available for instant comparison, with room for the live camera.
             val pixels = min(5_000_000L, Runtime.getRuntime().maxMemory()/48)
@@ -122,19 +126,44 @@ internal data class ReviewTransform(val zoom: Float = 1f, val pan: Offset = Offs
     }
 }
 
+private data class EditRequest(val source: Uri, val preview: ImageBitmap)
+
+internal fun editorSample(image: ImageBitmap): Bitmap {
+    val bitmap = image.asAndroidBitmap()
+    val ratio = min(1f, 440f / max(bitmap.width, bitmap.height))
+    val scaled = Bitmap.createScaledBitmap(bitmap, max(1, (bitmap.width * ratio).roundToInt()),
+        max(1, (bitmap.height * ratio).roundToInt()), true)
+    // A platform thumbnail can still be hardware-backed. The picker reads pixels on the CPU.
+    return if (scaled.config == Bitmap.Config.ARGB_8888) scaled
+        else checkNotNull(scaled.copy(Bitmap.Config.ARGB_8888, false))
+}
+
 @Composable
-fun Review(shot: Shot, close: () -> Unit) {
+fun Review(shot: Shot, onEdited: (Shot) -> Unit = {}, close: () -> Unit) {
+    var displayed by remember(shot) { mutableStateOf(shot) }
+    key(displayed) {
+        ReviewContent(displayed, { edited ->
+            displayed = edited
+            onEdited(edited)
+        }, close)
+    }
+}
+
+@Composable
+private fun ReviewContent(shot: Shot, onEdited: (Shot) -> Unit, close: () -> Unit) {
     val context = LocalContext.current
     var original by remember(shot) { mutableStateOf(false) }
     var controls by remember(shot) { mutableStateOf(true) }
     var showNotes by remember(shot) { mutableStateOf(false) }
+    var editor by remember { mutableStateOf<EditRequest?>(null) }
+    var saving by remember { mutableStateOf<Look?>(null) }
     var retry by remember(shot) { mutableIntStateOf(0) }
     val previews = remember(shot) { mutableStateMapOf<Uri,ReviewImage>() }
     val comparison = shot.result != shot.original
     val uri = if (original) shot.original else shot.result
     val extraRaw = shot.raw?.takeUnless { it == uri }
     val hasNotes = shot.decisions.isNotEmpty()
-    val processedTitle = if (shot.raw != null) "Developed" else shot.label
+    val processedTitle = if (shot.raw != null && shot.label == "Enhanced") "Developed" else shot.label
     val title = when (uri) {
         shot.raw -> "RAW"
         shot.original -> "Original"
@@ -161,7 +190,14 @@ fun Review(shot: Shot, close: () -> Unit) {
             Toast.makeText(context,"Unable to share this photo",Toast.LENGTH_SHORT).show()
         }
     }
-    BackHandler { if (showNotes) showNotes = false else close() }
+    BackHandler {
+        when {
+            saving != null -> Unit
+            editor != null -> editor = null
+            showNotes -> showNotes = false
+            else -> close()
+        }
+    }
     var bounds by remember { mutableStateOf(IntSize.Zero) }
     var transform by remember(shot,bounds) { mutableStateOf(ReviewTransform()) }
     val scope = rememberCoroutineScope()
@@ -169,7 +205,7 @@ fun Review(shot: Shot, close: () -> Unit) {
     Box(
         Modifier.fillMaxSize().background(Color.Black).clipToBounds()
             .onSizeChanged { bounds = it }
-            .then(if (showNotes) Modifier.clearAndSetSemantics {} else Modifier)
+            .then(if (showNotes || editor != null) Modifier.clearAndSetSemantics {} else Modifier)
             .semantics { paneTitle = "Photo review" }
             .pointerInput(Unit) { awaitPointerEventScope { while (true) awaitPointerEvent() } },
         contentAlignment=Alignment.Center
@@ -236,6 +272,22 @@ fun Review(shot: Shot, close: () -> Unit) {
                     Text(if (details != null) "$format  ·  $details" else format,
                         color=Color.White.copy(.76f),fontSize=12.sp,maxLines=1)
                 }
+                if (uri != shot.raw) {
+                    TextButton(
+                        enabled = bitmap != null && editor == null,
+                        onClick = {
+                            if (bitmap != null && editor == null) {
+                                animation?.cancel()
+                                editor = EditRequest(uri, bitmap)
+                            }
+                        },
+                        colors = ButtonDefaults.textButtonColors(contentColor = gold,
+                            disabledContentColor = Color.White.copy(.38f)),
+                        contentPadding = PaddingValues(horizontal = 8.dp)
+                    ) {
+                        Text("Edit", fontWeight = FontWeight.SemiBold)
+                    }
+                }
                 ReviewAction(true,"Share photo") { share(uri) }
             }
         }
@@ -288,6 +340,60 @@ fun Review(shot: Shot, close: () -> Unit) {
         }
     }
     if (showNotes) DecisionSheet(shot.decisions) { showNotes = false }
+    editor?.let { request ->
+        val app = context.applicationContext
+        val notifyEdited by rememberUpdatedState(onEdited)
+        var sample by remember(request) { mutableStateOf<Bitmap?>(null) }
+        LaunchedEffect(request) {
+            sample = withContext(Dispatchers.Default) {
+                runCatching { editorSample(request.preview) }.getOrNull()
+            }
+            if (sample == null) {
+                editor = null
+                Toast.makeText(app, "Unable to prepare this photo for editing.", Toast.LENGTH_SHORT).show()
+            }
+        }
+        val choice = saving
+        when {
+            choice != null -> {
+                EditProgress("Saving a copy…", cancel = null)
+                LaunchedEffect(request, choice) {
+                    val result = withContext(Dispatchers.IO) {
+                        runCatching { saveEditedCopy(app, shot, request.source, choice) }
+                    }
+                    val updated = result.getOrNull()
+                    Toast.makeText(app, updated?.message ?: "Unable to save the copy. Check available storage.",
+                        Toast.LENGTH_LONG).show()
+                    saving = null
+                    editor = null
+                    if (updated != null && updated.result != shot.result) notifyEdited(updated)
+                }
+            }
+            sample == null -> EditProgress("Preparing photo…") { editor = null }
+            else -> LookPicker(
+                initial = Look(strength = 0f),
+                source = sample,
+                editing = true,
+                close = { if (saving == null) editor = null }
+            ) { look ->
+                if (look.hasEdits && editor === request && saving == null) saving = look
+            }
+        }
+    }
+}
+
+@Composable
+private fun EditProgress(label: String, cancel: (() -> Unit)?) {
+    Dialog(onDismissRequest = { cancel?.invoke() },
+        properties = DialogProperties(dismissOnBackPress = cancel != null, dismissOnClickOutside = false)) {
+        Surface(shape = RoundedCornerShape(22.dp), color = Color(0xff242426), contentColor = Color.White) {
+            Row(Modifier.padding(22.dp), horizontalArrangement = Arrangement.spacedBy(14.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                CircularProgressIndicator(Modifier.size(24.dp), color = gold, strokeWidth = 2.dp)
+                Text(label, Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+            }
+        }
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)

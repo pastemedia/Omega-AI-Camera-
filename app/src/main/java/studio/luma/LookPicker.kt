@@ -3,9 +3,11 @@ package studio.luma
 import android.graphics.Bitmap
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
@@ -17,33 +19,117 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlin.math.roundToInt
+
+private enum class EditTab(val label: String) { STYLES("Styles"), RETOUCH("Retouch"), FILTERS("Filters") }
+
+private data class RenderedLook(
+    val look: Look, val image: ImageBitmap, val face: String, val filter: String
+)
+
+private fun Bitmap.scaledTo(limit: Int): Bitmap {
+    val longest = maxOf(width, height)
+    if (longest <= limit) return this
+    val ratio = limit.toFloat() / longest
+    return Bitmap.createScaledBitmap(this, (width * ratio).roundToInt().coerceAtLeast(1),
+        (height * ratio).roundToInt().coerceAtLeast(1), true)
+}
+
+private class LookFrames {
+    var original by mutableStateOf<ImageBitmap?>(null)
+    var current by mutableStateOf<RenderedLook?>(null)
+    var failed by mutableStateOf(false)
+    val thumbnails = mutableStateMapOf<Look, ImageBitmap>()
+}
+
+private fun EditTab.previews(): List<Look> = when (this) {
+    EditTab.STYLES -> PhotoStyle.entries.map { Look(style = it, strength = 1f) }
+    EditTab.FILTERS -> PhotoFilter.entries.map { Look(strength = 0f, filter = it, filterStrength = 1f) }
+    EditTab.RETOUCH -> emptyList()
+}
+
+// One frozen source and one engine per editor. A queued slider update runs
+// between thumbnails. Conflation drops stale slider values during a drag.
+@Composable
+private fun rememberFrames(source: Bitmap?, choice: () -> Look, page: () -> EditTab): LookFrames {
+    val context = LocalContext.current.applicationContext
+    val frames = remember(source) { LookFrames() }
+    val currentChoice by rememberUpdatedState(choice)
+    val currentPage by rememberUpdatedState(page)
+    LaunchedEffect(source) {
+        if (source == null) return@LaunchedEffect
+        try {
+            val bitmap = withContext(Dispatchers.Default) {
+                val small = source.scaledTo(640)
+                if (small.config == Bitmap.Config.HARDWARE)
+                    checkNotNull(small.copy(Bitmap.Config.ARGB_8888, false)) else small
+            }
+            frames.original = bitmap.asImageBitmap()
+            val engine = withContext(Dispatchers.Default) { EditPreview(context, bitmap) }
+            val lock = Mutex()
+            coroutineScope {
+                launch {
+                    snapshotFlow { currentChoice() }.conflate().collect { look ->
+                        frames.current = lock.withLock {
+                            withContext(Dispatchers.Default) {
+                                val output = if (look.hasEdits) engine.render(look) else bitmap
+                                RenderedLook(look, output.asImageBitmap(),
+                                    if (look.retouch > 0f) engine.faceStatus() else "",
+                                    if (look.filter == PhotoFilter.AUTO && look.filterStrength > 0f)
+                                        engine.filterStatus() else "")
+                            }
+                        }
+                    }
+                }
+                snapshotFlow {
+                    currentPage() to currentChoice().let { it.filter == PhotoFilter.AUTO && it.hasFilter }
+                }.collectLatest { (tab, autoEnabled) ->
+                    for (preset in tab.previews()) {
+                        // Auto checks for faces. Simply browsing the grid should not start detection.
+                        if (preset.filter == PhotoFilter.AUTO && !autoEnabled) continue
+                        if (preset in frames.thumbnails) continue
+                        frames.thumbnails[preset] = lock.withLock {
+                            withContext(Dispatchers.Default) {
+                                val rendered = if (preset.hasEdits) engine.render(preset) else bitmap
+                                val thumb = rendered.scaledTo(160)
+                                if (rendered !== bitmap && thumb !== rendered) rendered.recycle()
+                                thumb.asImageBitmap()
+                            }
+                        }
+                    }
+                }
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Throwable) {
+            if (failure !is Exception && failure !is OutOfMemoryError && failure !is LinkageError) throw failure
+            frames.failed = true
+        }
+    }
+    return frames
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun LookPicker(initial: Look, source: Bitmap?, close: () -> Unit, apply: (Look) -> Unit) {
-    val context = LocalContext.current.applicationContext
-    var selection by remember { mutableStateOf(initial.style) }
-    var intensity by remember { mutableFloatStateOf(initial.strength) }
-    var previews by remember { mutableStateOf<Map<PhotoStyle,ImageBitmap>>(emptyMap()) }
-    // Use a single frozen frame so small changes between previews are due to grading alone.
-    LaunchedEffect(source) {
-        if (source == null) return@LaunchedEffect
-        val w = source.width
-        val h = source.height
-        val pixels = IntArray(w*h)
-        source.getPixels(pixels,0,w,0,0,w,h)
-        for (style in PhotoStyle.entries) {
-            val preview = withContext(Dispatchers.Default) {
-                val renderer = StyleRenderer(style, pixels, 1f, Retouch.predict(context, source, style), w, h)
-                val rendered = IntArray(pixels.size) { i -> renderer.render(pixels[i], i%w, i/w) }
-                Bitmap.createBitmap(rendered, w, h, Bitmap.Config.ARGB_8888).asImageBitmap()
-            }
-            previews = previews + (style to preview)
-        }
+internal fun LookPicker(
+    initial: Look, source: Bitmap?, editing: Boolean = false, close: () -> Unit, apply: (Look) -> Unit
+) {
+    var choice by remember(initial) { mutableStateOf(initial.normalized()) }
+    var page by remember { mutableStateOf(EditTab.STYLES) }
+    var compare by remember { mutableStateOf(false) }
+    val frames = rememberFrames(source, { choice }, { page })
+    fun change(next: Look) {
+        compare = false
+        choice = next
     }
     ModalBottomSheet(
         onDismissRequest = close,
@@ -51,49 +137,192 @@ internal fun LookPicker(initial: Look, source: Bitmap?, close: () -> Unit, apply
         containerColor = Color(0xff111113), contentColor = Color.White,
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
         dragHandle = {
-            Box(Modifier.padding(top = 10.dp, bottom = 5.dp).size(38.dp, 5.dp)
-                .background(Color(0xff56565b), RoundedCornerShape(3.dp)))
+            Box(Modifier.padding(top = 10.dp, bottom = 4.dp).size(38.dp, 5.dp)
+                .background(Color(0xff56565b), CircleShape))
         }
     ) {
-        Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("Photo styles", Modifier.weight(1f).semantics { heading() }, fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
-            IconButton(onClick = close) { Icon(Icons.Default.Close, "Cancel") }
+        Column(Modifier.fillMaxWidth().fillMaxHeight(.97f).padding(horizontal = 16.dp)) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(if (editing) "Edit photo" else "Camera looks", Modifier.weight(1f).semantics { heading() },
+                    fontSize = 21.sp, fontWeight = FontWeight.SemiBold)
+                TextButton(onClick = { change(Look(strength = 0f)) }) { Text("Reset", color = gold) }
+            }
+            BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
+                if (maxHeight < 340.dp && maxWidth >= 460.dp && source != null) {
+                    Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Comparison(frames, choice, compare, { compare = it }, Modifier.weight(1f).fillMaxHeight())
+                        EditControls(page, { page = it }, choice, ::change, frames,
+                            Modifier.weight(1.25f).fillMaxHeight())
+                    }
+                } else {
+                    Column(Modifier.fillMaxSize()) {
+                        if (source != null) {
+                            Comparison(frames, choice, compare, { compare = it },
+                                Modifier.fillMaxWidth().height((this@BoxWithConstraints.maxHeight * .42f).coerceAtMost(372.dp)))
+                        } else {
+                            Text("Preview unavailable", color = Color.LightGray, fontSize = 13.sp)
+                        }
+                        EditControls(page, { page = it }, choice, ::change, frames,
+                            Modifier.fillMaxWidth().weight(1f))
+                    }
+                }
+            }
+            HorizontalDivider(color = Color(0xff343438))
+            Row(Modifier.fillMaxWidth().padding(vertical = 9.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                TextButton(onClick = close, modifier = Modifier.heightIn(min = 48.dp)) { Text("Cancel", color = Color.White) }
+                Button(onClick = { apply(choice) }, enabled = !editing || choice.hasEdits,
+                    modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = gold, contentColor = Color.Black,
+                        disabledContainerColor = Color(0xff353537), disabledContentColor = Color.LightGray)) {
+                    Text(if (editing) "Save copy" else "Apply", fontWeight = FontWeight.SemiBold)
+                }
+            }
         }
-        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
-            .padding(horizontal = 20.dp).padding(bottom = 16.dp)) {
-            Text("Applies to a saved copy. The original stays unchanged.",
-                color = Color.LightGray, fontSize = 13.sp, lineHeight = 18.sp)
-            Spacer(Modifier.height(14.dp))
-            for (group in PhotoStyle.entries.chunked(3)) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    for (style in group) {
-                        val selected = selection == style
-                        val shape = RoundedCornerShape(14.dp)
-                        Column(Modifier.weight(1f).clip(shape).clickable { selection = style }
-                            .semantics { this.selected = selected },
-                            horizontalAlignment = Alignment.CenterHorizontally) {
-                            Box(Modifier.fillMaxWidth().aspectRatio(.82f).clip(shape).background(panel)
-                                .border(if (selected) 2.dp else 0.dp, if (selected) gold else Color.Transparent, shape),
-                                contentAlignment = Alignment.Center) {
-                                if (source != null) {
-                                    Image(source.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-                                    previews[style]?.let {
-                                        Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop, alpha = intensity)
-                                    } ?: CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
-                                } else Text(style.title.take(1), color = gold, fontSize = 26.sp)
+    }
+}
+
+@Composable
+private fun Comparison(
+    frames: LookFrames, choice: Look, original: Boolean, toggle: (Boolean) -> Unit, modifier: Modifier
+) {
+    val current = frames.current
+    val picture = if (original || frames.failed) frames.original else current?.image ?: frames.original
+    Box(modifier.clip(RoundedCornerShape(16.dp)).background(Color(0xff050506)), contentAlignment = Alignment.Center) {
+        if (picture != null) {
+            Image(picture, if (original) "Original preview" else "Combined preview",
+                Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
+        }
+        if (frames.failed) {
+            Text("Preview unavailable", Modifier.background(panel, CircleShape).padding(10.dp),
+                color = Color.White, fontSize = 13.sp)
+        } else {
+            if (!original && current?.look != choice) {
+                CircularProgressIndicator(Modifier.align(Alignment.TopStart).padding(12.dp).size(19.dp),
+                    color = gold, strokeWidth = 2.dp)
+            }
+            Box(Modifier.align(Alignment.BottomEnd).padding(4.dp).heightIn(min = 48.dp)
+                .toggleable(original, role = Role.Checkbox, onValueChange = toggle), contentAlignment = Alignment.Center) {
+                Text("Original", Modifier.padding(horizontal = 5.dp).background(
+                    if (original) gold else Color(0xd6222225), CircleShape).padding(horizontal = 14.dp, vertical = 7.dp),
+                    color = if (original) Color.Black else Color.White, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+            }
+        }
+    }
+}
+
+@Composable
+private fun EditControls(
+    page: EditTab, selectPage: (EditTab) -> Unit, choice: Look, change: (Look) -> Unit,
+    frames: LookFrames, modifier: Modifier
+) {
+    Column(modifier) {
+        Row(Modifier.fillMaxWidth().padding(vertical = 7.dp)
+            .background(Color(0xff27272b), CircleShape).padding(3.dp).selectableGroup()) {
+            for (tab in EditTab.entries) {
+                val selected = tab == page
+                Box(Modifier.weight(1f).heightIn(min = 44.dp).clip(CircleShape)
+                    .background(if (selected) gold else Color.Transparent)
+                    .selectable(selected, role = Role.Tab) { selectPage(tab) }, contentAlignment = Alignment.Center) {
+                    Text(tab.label, color = if (selected) Color.Black else Color.White,
+                        fontWeight = FontWeight.SemiBold, fontSize = 14.sp, textAlign = TextAlign.Center)
+                }
+            }
+        }
+        val status = frames.current?.takeIf { it.look == choice }
+        key(page) {
+            Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()).padding(bottom = 10.dp)) {
+                when (page) {
+                    EditTab.STYLES -> {
+                        Strength("Style strength", choice.strength) { change(choice.copy(strength = it)) }
+                        Presets(page, choice, frames) { preset ->
+                            change(choice.copy(style = preset.style, strength = choice.strength.takeIf { it > 0f } ?: .75f))
+                        }
+                    }
+                    EditTab.RETOUCH -> {
+                        Strength("Face retouch", choice.retouch) { change(choice.copy(retouch = it)) }
+                        Text("Gently softens skin while preserving texture. Face detection runs offline on this device.",
+                            color = Color.LightGray, fontSize = 14.sp, lineHeight = 20.sp)
+                        status?.face?.takeIf(String::isNotBlank)?.let { Notice(it) }
+                        if (choice.retouch > 0f) {
+                            TextButton(onClick = { change(choice.copy(retouch = 0f)) }) {
+                                Text("Turn off retouch", color = gold)
                             }
-                            Text(style.title, Modifier.padding(vertical = 7.dp), color = if (selected) gold else Color.White,
-                                fontWeight = FontWeight.Medium, fontSize = 13.sp)
+                        }
+                    }
+                    EditTab.FILTERS -> {
+                        if (choice.filter != PhotoFilter.NONE) {
+                            Strength("Filter intensity", choice.filterStrength) { change(choice.copy(filterStrength = it)) }
+                            status?.filter?.takeIf(String::isNotBlank)?.let { Notice(it) }
+                        } else {
+                            Text("Auto picks a filter for the scene.", Modifier.padding(vertical = 8.dp),
+                                color = Color.LightGray, fontSize = 13.sp)
+                        }
+                        Presets(page, choice, frames) { preset ->
+                            change(choice.copy(filter = preset.filter,
+                                filterStrength = choice.filterStrength.takeIf { it > 0f } ?: .65f))
                         }
                     }
                 }
-                Spacer(Modifier.height(8.dp))
             }
-            Text("Strength   ${(intensity*100).roundToInt()}%", color = gold, fontSize = 13.sp)
-            CameraSlider(intensity, { intensity = it }, Modifier.semantics { contentDescription = "Style strength" })
-            Button(onClick = { apply(Look(selection, intensity)) }, modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = gold, contentColor = Color.Black)) {
-                Text(if (intensity == 0f) "Turn off style" else "Use ${selection.title}")
+        }
+    }
+}
+
+@Composable
+private fun Notice(text: String) {
+    Text(text, Modifier.padding(vertical = 8.dp).semantics { liveRegion = LiveRegionMode.Polite },
+        color = gold, fontSize = 13.sp, lineHeight = 18.sp)
+}
+
+@Composable
+private fun Strength(label: String, value: Float, change: (Float) -> Unit) {
+    val amount = if (value == 0f) "Off" else "${(value * 100).roundToInt().coerceAtLeast(1)}%"
+    Row(Modifier.fillMaxWidth().padding(top = 5.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(label, Modifier.weight(1f), fontWeight = FontWeight.Medium, fontSize = 14.sp)
+        Text(amount, color = gold, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+    }
+    CameraSlider(value, change, Modifier.semantics { contentDescription = label; stateDescription = amount })
+}
+
+@Composable
+private fun Presets(tab: EditTab, choice: Look, frames: LookFrames, select: (Look) -> Unit) {
+    val styles = tab == EditTab.STYLES
+    val presets = remember(tab) { tab.previews() }
+    val shape = RoundedCornerShape(12.dp)
+    Column(Modifier.fillMaxWidth().selectableGroup(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        for (group in presets.chunked(3)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                for (preset in group) {
+                    val selected = if (styles) choice.hasStyle && choice.style == preset.style
+                        else if (choice.hasFilter) choice.filter == preset.filter else preset.filter == PhotoFilter.NONE
+                    val title = if (styles) preset.style.title else preset.filter.title
+                    val auto = preset.filter == PhotoFilter.AUTO
+                    val thumb = frames.thumbnails[preset] ?: if (auto) frames.thumbnails[presets.first()] else null
+                    Column(Modifier.weight(1f).clip(shape)
+                        .selectable(selected, role = Role.RadioButton) { select(preset) },
+                        horizontalAlignment = Alignment.CenterHorizontally) {
+                        Box(Modifier.fillMaxWidth().aspectRatio(if (styles) 1.45f else 1.85f).clip(shape)
+                            .background(Color(0xff27272b))
+                            .then(if (selected) Modifier.border(2.dp, gold, shape) else Modifier),
+                            contentAlignment = Alignment.Center) {
+                            if (thumb != null) {
+                                Image(thumb, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                            } else {
+                                Text(title.take(1), color = if (selected) gold else Color.LightGray,
+                                    fontSize = 22.sp, fontWeight = FontWeight.Medium)
+                            }
+                            if (auto) {
+                                Text("✦", Modifier.align(Alignment.TopEnd).padding(5.dp)
+                                    .background(panel, CircleShape).padding(horizontal = 6.dp),
+                                    color = gold, fontSize = 15.sp)
+                            }
+                        }
+                        Text(title, Modifier.padding(vertical = 5.dp), textAlign = TextAlign.Center,
+                            color = if (selected) gold else Color.White, fontWeight = FontWeight.Medium,
+                            fontSize = 13.sp, lineHeight = 16.sp)
+                    }
+                }
             }
         }
     }

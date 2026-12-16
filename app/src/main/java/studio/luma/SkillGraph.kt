@@ -34,8 +34,13 @@ internal enum class Skill(val label: String) {
     DEVICE("Device processing"), RAW("RAW + JPEG"), SOFTWARE("Luma processing"), FLASH("Flash"),
     MOTION("Motion protection"), METER("Face metering"), COACH("Framing coach"),
     HDR("HDR bracket"), NIGHT("Night stack"), MERGED("Frames combined"), MASK("Person mask"), DEPTH("AI depth"),
-    TONE("Tone mapping"), DENOISE("AI noise reduction"), STYLE("Photo style"), DEVELOP("DNG development")
+    TONE("Tone mapping"), DENOISE("AI noise reduction"), DEVELOP("DNG development"),
+    EDITS("Edit copy"), CHECK_FACES("Check saved frame"), PHOTO_FACE("Face in photo"),
+    RETOUCH("Face retouch"), STYLE("Photo style"), AUTO_FILTER("Auto filter"), FILTER("Colour filter")
 }
+
+/** Derived from the upright photograph. No face locations or pixels are stored in the graph. */
+private data class PhotoEvidence(val faceCount: Int?, val suggestion: PhotoFilter)
 
 internal data class Decision(val skill: Skill, val active: Boolean, val reason: String, val parents: List<Skill>)
 data class CaptureNote(val title: String, val detail: String)
@@ -45,7 +50,12 @@ data class CaptureNote(val title: String, val detail: String)
  * An edge is recorded by the same lookup that reads its value. This also
  * records exclusions such as HDR vetoing Night and device processing vetoing tone.
  */
-internal class CapturePlan private constructor(val input: CaptureInputs, val merged: Int?) {
+internal class CapturePlan private constructor(
+    val input: CaptureInputs,
+    val merged: Int?,
+    private val editing: Boolean = false,
+    private val photoEvidence: PhotoEvidence? = null
+) {
     private val graph = linkedMapOf<Skill, Decision>()
     val decisions get() = graph.values.toList()
     operator fun get(skill: Skill) = graph.getValue(skill).active
@@ -116,6 +126,7 @@ internal class CapturePlan private constructor(val input: CaptureInputs, val mer
         rule(SOFTWARE, "Luma can process a copy while preserving the original.") {
             when {
                 active(DEVICE) -> "The camera has already processed the image."
+                editing -> "Review edits leave the capture processing unchanged."
                 pro -> "Pro keeps the camera output unchanged."
                 !softwareCopy(c.mode, false, c.enhance) -> "Save enhanced copy is off."
                 else -> null
@@ -219,36 +230,114 @@ internal class CapturePlan private constructor(val input: CaptureInputs, val mer
                 else -> null
             }
         }
-        rule(STYLE, "Apply the selected photo style to the saved copy.") {
+        rule(DEVELOP, "Try to create an extra JPEG from the saved DNG.") {
+            if (!active(RAW) || !c.develop) "DNG development is off." else null
+        }
+
+        // The shutter, preview editor and review editor use the same edit decisions.
+        // Camera settings are frozen at capture. An explicit review edit starts
+        // from the selected JPEG with its own recipe and no new capture passes.
+        val look = c.look
+        rule(EDITS, if (editing) "You chose to edit a separate JPEG." else "You requested edits on a copy.") {
             val software = active(SOFTWARE)
             val device = active(DEVICE)
             when {
-                pro -> "Pro preserves the camera colours."
-                !software && !device -> "Save enhanced copy is off."
-                !c.enhance || c.look == null || c.look.strength <= 0f -> "Photo styling is off."
+                pro -> "Pro keeps the camera output unchanged."
+                !editing && !software && !device -> "Save enhanced copy is off."
+                !c.enhance -> "Photo edits are off."
+                look?.hasEdits != true -> "No edits were selected."
                 else -> null
             }
         }
-        rule(DEVELOP, "Try to create an extra JPEG from the saved DNG.") {
-            if (!active(RAW) || !c.develop) "DNG development is off." else null
+        val auto = look?.hasFilter == true && look.filter == PhotoFilter.AUTO
+        rule(CHECK_FACES, "Check the actual photo for faces before editing.") {
+            when {
+                !active(EDITS) -> reason(EDITS)
+                !auto && look?.hasRetouch != true -> "These edits do not require a face check."
+                else -> null
+            }
+        }
+        rule(PHOTO_FACE, "The detector found a face in the photo.") {
+            when {
+                !active(CHECK_FACES) -> reason(CHECK_FACES)
+                photoEvidence == null -> "Waiting for a face check on the photo."
+                photoEvidence.faceCount == null -> "The face check was unavailable."
+                photoEvidence.faceCount == 0 -> "No face was detected in this photo."
+                else -> null
+            }
+        }
+        rule(RETOUCH, "Soften skin texture inside detected faces and protect facial features.") {
+            when {
+                !active(EDITS) -> reason(EDITS)
+                look?.hasRetouch != true -> "Face retouch is off."
+                !active(PHOTO_FACE) -> reason(PHOTO_FACE)
+                else -> null
+            }
+        }
+        rule(STYLE, "Apply the selected ${look?.style?.title} style using an adaptive colour recipe.") {
+            when {
+                !active(EDITS) -> reason(EDITS)
+                look?.hasStyle != true -> "Photo styling is off."
+                else -> null
+            }
+        }
+        rule(AUTO_FILTER, "Check colour balance and contrast. Use gentler rules when a face is present.") {
+            when {
+                !active(EDITS) -> reason(EDITS)
+                !auto -> "Auto filter is off."
+                !active(CHECK_FACES) -> reason(CHECK_FACES)
+                else -> null
+            }
+        }
+        val chosen = if (auto) photoEvidence?.suggestion else look?.filter
+        val reasonForFilter = when {
+            !auto -> "You selected ${chosen?.title}."
+            photoEvidence?.faceCount == null -> reason(PHOTO_FACE)
+            else -> filterRationale(photoEvidence.suggestion, photoEvidence.faceCount > 0)
+        }
+        rule(FILTER, if (auto) "${chosen?.title}. $reasonForFilter" else reasonForFilter) {
+            when {
+                !active(EDITS) -> reason(EDITS)
+                look?.hasFilter != true -> "The filter is off."
+                active(AUTO_FILTER) -> {
+                    active(PHOTO_FACE)
+                    if (chosen == null || chosen == PhotoFilter.NONE) reasonForFilter else null
+                }
+                else -> null
+            }
         }
         check(graph.size == Skill.entries.size)
     }
 
     companion object {
         fun evaluate(input: CaptureInputs) = CapturePlan(input, null)
+        fun forEdit(look: Look) = CapturePlan(
+            CaptureInputs(Mode.AUTO, look = look.normalized(), coaching = false, hdr = HdrMode.OFF),
+            merged = 0, editing = true
+        )
     }
 
     val bracket get() = if (this[HDR]) candidates else emptyList()
     val frames get() = if (this[NIGHT]) 3 else 1 + bracket.size
-    val makeCopy get() = this[SOFTWARE] || this[STYLE]
+    val makeCopy get() = this[SOFTWARE] || this[EDITS]
+    val filter get() = if (!this[FILTER]) null
+        else if (this[AUTO_FILTER]) photoEvidence?.suggestion else input.look?.filter
+
+    /** A new frame check is needed even if the preview saw a face. */
+    fun afterPhoto(samples: IntArray, faceCount: Int?): CapturePlan {
+        require(merged != null && (faceCount == null || faceCount >= 0))
+        if (!this[CHECK_FACES]) return this
+        val suggestion = if (this[AUTO_FILTER] && faceCount != null)
+            recommendFilter(samples, faceCount > 0) else PhotoFilter.NONE
+        return CapturePlan(input, merged, editing, PhotoEvidence(faceCount, suggestion))
+    }
     val processingMode get() = if (this[NIGHT]) Mode.NIGHT else input.mode
     val style get() = input.look?.takeIf { this[STYLE] }
 
     /** Resolve contingent skills from actual alignment, never from a new preview. */
     fun afterFusion(accepted: Int): CapturePlan {
         require(accepted in 0 until frames)
-        return CapturePlan(input, accepted)
+        return CapturePlan(input, accepted, editing)
     }
 
     val effect: String get() = when {

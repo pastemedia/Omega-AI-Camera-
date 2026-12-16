@@ -5,11 +5,12 @@ import studio.luma.Skill.*
 /** Facts recorded on the image worker only. They never enter the JPEG or shared intent. */
 internal class ProcessingTrace {
     var maskUsed = false
+    var blurSkipped = false
     var depthUsed = false
     var noiseChecked = false
     var noiseUnavailable = false
     var filtered = false
-    var styleUsed = false
+    val edits = EditTrace()
 }
 
 internal fun CapturePlan.notes(result: String, processed: ProcessingTrace? = null): List<CaptureNote> = buildList {
@@ -44,6 +45,8 @@ internal fun CapturePlan.notes(result: String, processed: ProcessingTrace? = nul
         })
     }
     if (processed != null) {
+        if (processed.blurSkipped) note("Portrait blur",
+            "Luma could not separate a person from the background, so it skipped blur.")
         if (processed.maskUsed) note("Portrait blur", when {
             processed.depthUsed -> "Luma used a person mask and estimated depth."
             this@notes[DEPTH] -> "Depth was unavailable. Luma kept the person mask."
@@ -54,7 +57,7 @@ internal fun CapturePlan.notes(result: String, processed: ProcessingTrace? = nul
             processed.filtered -> "Luma applied its learned filter before colour grading."
             else -> "Luma skipped smoothing because noise was low or fine texture needed protection."
         })
-        if (processed.styleUsed) note("Photo style", "${style?.style?.title} was applied to the copy.")
+        addAll(processed.edits.notes)
     }
     note("Saved result", result)
 }

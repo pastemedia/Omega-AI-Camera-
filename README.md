@@ -1,4 +1,4 @@
-# Luma AI Camera 3.3
+# Luma AI Camera 3.4
 
 | Credit | Details |
 | --- | --- |
@@ -10,17 +10,33 @@ Luma is a still camera for Android 10 or newer. Open **About Luma** on the permi
 
 ## Install
 
-Open `Luma-3.3-debug.apk` on the phone and select **Install** or **Update**. If Android asks, allow installs from that file manager temporarily and disable the permission afterwards. This is a debug build for evaluation. Developers can also use `adb install -r Luma-3.3-debug.apk`. The package name is `studio.luma.camera`. Locally rebuilt APKs may use a different signing key.
+Open `Luma-3.4-debug.apk` on the phone and select **Install** or **Update**. If Android asks, allow installs from that file manager temporarily and disable the permission afterwards. This is a debug build for evaluation. Developers can also use `adb install -r Luma-3.4-debug.apk`. The package name is `studio.luma.camera`. Locally rebuilt APKs may use a different signing key.
 
-## New in version 3.3
+## New in version 3.4
 
-**Contextual camera decisions** run entirely on the phone. A 20-node decision graph combines recent light, contrast, movement and face checks with your settings and camera capabilities. The shutter locks those choices for the burst. When the frames arrive, Luma checks which images aligned before deciding whether to apply tone mapping and noise reduction. The rules use the existing on-device models and do not learn from your photos.
+**Before capture**, choose Photo, Night or Portrait and tap the three circles above the viewfinder. **Camera looks** combines three controls on a frozen frame. Tap **Original** to compare. **Apply** remembers the three choices for future enhanced copies. **Reset** clears them and **Cancel** discards adjustments. Selecting an effect enables the copy. Pro captures retain their original JPEG and optional DNG.
+
+| Control | What it changes |
+| --- | --- |
+| **Styles** | Choose Natural, Vivid, Cinema, Portrait, Film or Moody. Set strength to zero to skip the adaptive grade. |
+| **Retouch** | Adjust **Face retouch**, initially off. Luma uses facial landmarks to gently soften texture on the cheeks and forehead. It leaves facial geometry unchanged. A failed check, missing landmarks or insufficient skin detail can leave the photo unchanged. |
+| **Filters** | Choose None, Auto, Warm, Cool, Chrome, Fade, Mono, Noir or Sepia. Set intensity independently. At 100%, Mono and Noir produce black and white. |
+
+**Auto filter** looks for a consistent colour cast or unusually soft or harsh contrast. It can choose Warm, Cool, Chrome, Fade or no filter. With a detected face it applies stricter thresholds and limits choices to Warm, Cool or none. When face detection is unavailable, Auto skips the filter. Manual filters remain available. Both Auto and retouch are opt-in and run on the phone.
+
+**After capture**, tap the latest photo, select the JPEG version you want to use, then tap **Edit**. The editor starts with all adjustments off. **Save copy** edits that version and publishes a new JPEG under **DCIM/Luma**. Other files and future capture preferences stay unchanged. If no selected effect can be applied, review keeps the current photo. DNG files cannot be edited. Choose the original as the starting point to avoid repeated JPEG compression.
+
+**Why this shot** describes the capture and the most recent review edit, including when retouching was skipped or which filter Auto selected. The preview is a scaled approximation. Luma checks the actual photo again before saving.
+
+## Camera decisions
+
+**Contextual camera decisions** run entirely on the phone. A 26-node decision graph combines recent light, contrast, movement and face checks with your settings and camera capabilities. The shutter locks those choices for the burst. When the frames arrive, Luma checks which images aligned before deciding whether to apply tone mapping and noise reduction. The rules use the existing on-device models and do not learn from your photos.
 
 **Auto Night** is off by default. In **Photo**, turn on **Save enhanced copy**, turn off **Device HDR** if shown and set **Luma HDR** to **Auto** or **Off** if available. Enable **Auto Night** and hold steady in a dim scene. After three dark samples and a recent check that found no face, Luma can request three frames at the same exposure setting. The viewfinder shows **Auto Night • Hold steady**. Movement, a recent face, flash or a recent focus tap can prevent the burst. HDR has priority when both qualify. You can still choose **Night** yourself.
 
 **Why this shot** appears when you tap the latest photo. It explains the capture choice, the number of usable frames for a burst, relevant processing decisions and the files saved. These notes stay in memory for the latest shot of the session. Luma omits them from shared images.
 
-See [how Luma chooses camera skills](DECISIONS.md) to trace 11 simulated scenes in the offline viewer.
+See [how Luma chooses camera skills](DECISIONS.md) to trace 18 simulated scenes in the offline viewer.
 
 ## AI noise reduction
 
@@ -44,7 +60,7 @@ The viewfinder has a fixed shutter, a centered mode strip and a row of zoom stop
 
 ## Photography tools
 
-**Photographic styles** — In Photo, Night or Portrait, tap the three overlapping circles above the viewfinder. Compare Natural, Vivid, Cinema, Portrait, Film and Moody on a single preview frame. Move the strength slider, then tap **Use** to apply the selection to future processed copies. Zero disables style grading. Luma remembers the selection and strength. Previews approximate the final look because the scene and the camera’s processing can change at capture. Pro mode leaves the camera JPEG and DNG alone.
+**Photographic styles** — In Photo, Night or Portrait, tap the three overlapping circles above the viewfinder. Compare Natural, Vivid, Cinema, Portrait, Film and Moody on a single preview frame. Move the strength slider, then tap **Apply** to use the selection for future processed copies. Zero disables style grading. Luma remembers the selection and strength. Previews approximate the final look because the scene and the camera’s processing can change at capture. Pro mode leaves the camera JPEG and DNG alone.
 
 The on-device model analyzes a 224 × 224 copy and predicts colour and tone adjustments. Luma applies these at the processed photo’s resolution. Its renderer softens changes on skin-like colours and limits clipping. Low-RAM devices and phones where the model cannot run use adjustments derived from pixel statistics. No photos are sent to a server.
 
@@ -64,7 +80,7 @@ Tap **Allow camera**, then swipe across the preview or tap a mode label. Tap a s
 
 - **Photo** prefers device HDR where available. Turn off Device HDR for flash. To keep enhancement to one frame, also turn off Luma HDR and Auto Night. Standard Photo mode requests a fixed 30 fps exposure range during movement on compatible cameras. The hardware may override this request.
 - **Night** prefers the phone’s Night extension. To try Luma’s three-frame processing, turn off **Use device Night mode** if available. Hold steady through all three shots. Luma aligns up to two additional JPEGs to the first, rejects large differences and reduces blending on moving subjects. It keeps the first JPEG and saves a processed copy. If no other frame aligns, Luma processes one exposure. The on-screen message reports how many frames were used.
-- **Portrait** uses an on-device person mask. Tap the aperture icon at the top and adjust blur before shooting. **Estimate depth with AI** uses MiDaS to reduce blur near the subject’s estimated depth. Low-memory phones or unavailable inference fall back to the person mask. Fine hair and object boundaries may show artifacts. If no person is detected, Luma keeps the original. Select **Use device portrait** for the manufacturer’s processing where supported.
+- **Portrait** uses an on-device person mask. Tap the aperture icon at the top and adjust blur before shooting. **Estimate depth with AI** uses MiDaS to reduce blur near the subject’s estimated depth. Low-memory phones or unavailable inference fall back to the person mask. Fine hair and object boundaries may show artifacts. If separation fails, Luma skips blur. Independent edits can still be saved on a copy. Select **Use device portrait** for the manufacturer’s processing where supported.
 - **Pro** exposes controls supported by the selected camera. Changing ISO or Time switches both to manual, initializing the other at ISO 100 or 1/100 s within the available ranges. Focus is in diopters, with zero representing infinity. WB selects camera presets. Reset restores automatic control. Tap-to-focus and EV depend on automatic focus and exposure.
 - **Pro RAW** is optional. Select Pro and tap the settings sliders. Enable **Save RAW + JPEG** on a compatible lens before adjusting manual controls. Changing the format resets those controls. Enable **Develop an extra JPEG from DNG** for a third file where the platform can decode the DNG within memory limits. Luma adjusts shadows and highlights on the decoded image. DNG decoding and the use of embedded previews depend on the phone. Development does not overwrite the original files.
 
@@ -74,7 +90,7 @@ Use the zoom buttons or switch between front and rear cameras. Android chooses p
 
 Tap the lower-left thumbnail for the latest shot in this session. Compare versions, share the displayed photo, or use **Share DNG** for the paired sensor file. Find previous photos in the system gallery or **DCIM/Luma**. A compatible RAW viewer may be needed for DNG files.
 
-The viewer uses scaled previews up to 5 MP per version. Sharing sends the selected file at its saved resolution. The original JPEG uses the resolution negotiated by CameraX for 4:3 capture. It may differ from the sensor’s maximum resolution. Software copies are limited to 16 MP for Auto and Portrait, 12 MP for bracketed HDR and stacked Night and 8 MP for DNG development. Memory limits may further reduce the size.
+The viewer uses scaled previews up to 5 MP per version. Sharing sends the selected file at its saved resolution. The original JPEG uses the resolution negotiated by CameraX for 4:3 capture. It may differ from the sensor’s maximum resolution. Software copies are limited to 16 MP for Photo, Portrait and review edits, 12 MP for bracketed HDR and stacked Night and 8 MP for DNG development. Memory limits may further reduce the size.
 
 ## Build and test
 
@@ -101,3 +117,5 @@ Luma uses Kotlin, Jetpack Compose, CameraX, Camera2 interop, bundled ML Kit mode
 7. Verify volume buttons, cancellation during the countdown and return from the background. Check pinch, tap and exposure gestures on front and rear cameras. Check the face box and histogram in vendor and RAW modes.
 8. Compare AI noise reduction on and off in the same static scene, using matching exposure, zoom and style. Inspect hair, fabric, foliage, fine print and flat shadows at 100% on the saved files. Test moving faces, indoor light flicker and burst alignment on textures with repeating patterns.
 9. Enable Auto Night, hold steady in a dim room and wait for the indicator. Check that flash, movement, a focus tap or a detected face suppresses it. Open **Why this shot** and compare its frame count with the status message. Check that the notes are absent from shared files.
+10. Compare face retouch at 0%, 40% and 100% on varied skin tones, head angles, glasses, makeup and groups. Check eyes, brows, hair, skin texture and feature boundaries. Try a scene with no faces and a partly obscured face.
+11. Compare all seven manual filters and Auto on steady scenes. Test the combined preview and Reset. Save an edit of a Pro JPEG with RAW enabled. Verify the original JPEG and DNG, the previous copy, the new copy, review notes and sharing.

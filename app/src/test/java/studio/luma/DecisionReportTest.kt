@@ -23,9 +23,11 @@ class DecisionReportTest {
             supportsFastAe=true, look=Look(), blur=.58f)
         val scenes = JSONArray()
         fun scene(title: String, context: String, input: CaptureInputs, focus: Skill,
-                  accepted: Int = 0, expected: Boolean = true) {
-            val capture = CapturePlan.evaluate(input)
-            val p = capture.afterFusion(accepted)
+                  accepted: Int = 0, expected: Boolean = true, faces: Int? = null,
+                  samples: IntArray = intArrayOf(), review: Boolean = false) {
+            val capture = if (review) CapturePlan.forEdit(checkNotNull(input.look))
+                else CapturePlan.evaluate(input).afterFusion(accepted)
+            val p = capture.afterPhoto(samples, faces)
             assertEquals(title,expected,p[focus])
             val nodes = JSONArray()
             for (d in p.decisions) {
@@ -34,6 +36,9 @@ class DecisionReportTest {
                     .put("parents",JSONArray(d.parents.map { it.name })))
             }
             val result = when {
+                focus == RETOUCH -> p.reason(RETOUCH)
+                focus == FILTER -> p.reason(FILTER)
+                focus == STYLE -> p.reason(STYLE)
                 p[RAW] -> "RAW + JPEG, with optional DNG development."
                 p[DEVICE] -> "Use ${p.effect} and skip Luma burst processing."
                 p.frames > 1 && accepted == 0 -> "Use the first exposure and check its noise level."
@@ -49,6 +54,24 @@ class DecisionReportTest {
             scenes.put(JSONObject().put("title",title).put("context",context).put("result",result)
                 .put("focus",focus.name).put("nodes",nodes))
         }
+        val portrait = camera.copy(mode = Mode.PORTRAIT, scene = face,
+            look = Look(PhotoStyle.PORTRAIT, .6f, retouch = .4f))
+        scene("Portrait retouch", "Retouch is at 40%. A face is present in the captured portrait.",
+            portrait, RETOUCH, faces = 1)
+        scene("Subject moved away", "The preview showed a face. The actual photograph no longer contains one.",
+            camera.copy(scene = face, look = Look(retouch = .4f)), RETOUCH, faces = 0, expected = false)
+        val auto = camera.copy(look = Look(strength = 0f, filter = PhotoFilter.AUTO))
+        scene("Cool indoor light", "Auto filter is on. Most neutral surfaces have a blue cast.",
+            auto, FILTER, samples = IntArray(100) { 0x8593a1 }, faces = 0)
+        val muted = IntArray(100) { if (it < 50) 0x595959 else 0xb5b5b5 }
+        scene("Muted landscape", "Muted midtones, a narrow tonal range and no faces.",
+            auto, FILTER, samples = muted, faces = 0)
+        scene("Protect skin tones", "The same range of tones, with a face in the photograph.",
+            auto, FILTER, samples = muted, faces = 1, expected = false)
+        scene("Edit a Pro JPEG", "You selected Noir after capture. The original JPEG and DNG stay unchanged.",
+            camera.copy(look = Look(strength = 0f, filter = PhotoFilter.NOIR)), FILTER, review = true)
+        scene("Combine style and filter", "A Film recipe followed by Sepia. No retouching is requested.",
+            camera.copy(look = Look(PhotoStyle.FILM, .6f, filter = PhotoFilter.SEPIA)), STYLE)
         scene("Steady night scene", "Auto Night is on. Three dark samples, no detected face, flash off.",
             camera.copy(scene=dark), NIGHT, 2)
         scene("Person in low light", "Same light, with a face detected recently.",
@@ -78,6 +101,6 @@ class DecisionReportTest {
         val report = File("build/reports/luma-decisions.html")
         report.parentFile?.mkdirs()
         report.writeText(template.replace(marker,json))
-        assertEquals(11, JSONArray(json).length())
+        assertEquals(18, JSONArray(json).length())
     }
 }

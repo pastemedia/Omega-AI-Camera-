@@ -129,10 +129,19 @@ internal fun CameraBar(
         }
         Row(Modifier.align(Alignment.CenterEnd)) {
             if (lens.mode != Mode.PRO) {
-                val active = lens.enhance && lens.look.strength > 0f
-                val label = if(active) "Photo styles, ${lens.look.style.title}" else "Photo styles"
+                val look = lens.look
+                val selected = lens.enhance && (look.hasFilter || look.hasRetouch ||
+                    (look.hasStyle && look.style != PhotoStyle.NATURAL))
+                val label = buildList {
+                    add("Styles, retouch and filters")
+                    if (lens.enhance) {
+                        if (look.hasStyle) add(look.style.title)
+                        if (look.hasRetouch) add("Face retouch")
+                        if (look.hasFilter) add("${look.filter.title} filter")
+                    }
+                }.joinToString()
                 ActionIcon(label, enabled, onStyle) {
-                    Glyph(CameraIcon.FILTERS, if (active && lens.look.style != PhotoStyle.NATURAL) gold else Color.White)
+                    Glyph(CameraIcon.FILTERS, if (selected) gold else Color.White)
                 }
             }
             ActionIcon("Camera settings", !lens.busy && !counting, onSettings) { Glyph(CameraIcon.CONTROLS) }

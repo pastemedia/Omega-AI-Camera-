@@ -172,7 +172,7 @@ private fun ModeSettings(l: Lens) {
                 Text("JPEG only on this lens", Modifier.padding(16.dp))
             }
         } else {
-            Setting(if (l.mode == Mode.AUTO) "Save enhanced copy" else "Apply photo style",
+            Setting(if (l.mode == Mode.AUTO) "Save enhanced copy" else "Apply styles, retouch and filters",
                 Mark.COPY, l.enhance, !l.busy) { l.enhance = it; save() }
             if (l.extensionAvailable) {
                 InsetLine()
@@ -232,6 +232,9 @@ private fun ModeSettings(l: Lens) {
                 }
             }
         }
+    }
+    if (l.mode != Mode.PRO) {
+        Note("Tap the three circles above the viewfinder for styles, face retouch and filters. Edit the latest JPEG from photo review.")
     }
     if (autoNightVisible) {
         Note("In low light, hold steady for three equal exposures to reduce grain. Flash or detected faces " +

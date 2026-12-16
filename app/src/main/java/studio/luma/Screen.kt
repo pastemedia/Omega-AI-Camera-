@@ -207,18 +207,20 @@ fun CameraScreen(
         }
         when (overlay) {
             Overlay.SETTINGS -> CameraSettings(l,guides) { overlay=null }
-            Overlay.REVIEW -> l.shot?.let { Review(it) { overlay=null } }
+            Overlay.REVIEW -> l.shot?.let { shot ->
+                Review(shot, onEdited = { l.shot = it }) { overlay=null }
+            }
             Overlay.LOOKS -> {
                 val snapshot = remember {
                     runCatching {
                         l.view.bitmap?.let { frame ->
-                            Bitmap.createScaledBitmap(frame,192,256,true).also {
+                            Bitmap.createScaledBitmap(frame,360,480,true).also {
                                 if (it !== frame) frame.recycle()
                             }
                         }
                     }.getOrNull()
                 }
-                LookPicker(l.look,snapshot,{overlay=null}) { choice ->
+                LookPicker(if (l.enhance) l.look else Look(strength = 0f), snapshot, close = { overlay=null }) { choice ->
                     l.chooseLook(choice)
                     overlay=null
                 }
