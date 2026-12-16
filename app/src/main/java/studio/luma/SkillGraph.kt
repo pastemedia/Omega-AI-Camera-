@@ -33,10 +33,10 @@ internal enum class Skill(val label: String) {
     STEADY("Stable preview"), DARK("Low light"), CONTRAST("Backlight"), FACE("Recent face"),
     DEVICE("Device processing"), RAW("RAW + JPEG"), SOFTWARE("Luma processing"), FLASH("Flash"),
     MOTION("Motion protection"), METER("Face metering"), COACH("Framing coach"),
-    HDR("HDR bracket"), NIGHT("Night stack"), MERGED("Frames combined"), MASK("Person mask"), DEPTH("AI depth"),
+    HDR("HDR bracket"), SPACING("HDR spacing"), NIGHT("Night stack"), EXPOSURE("Exposure advice"), MERGED("Frames combined"), MASK("Person mask"), DEPTH("AI depth"),
     TONE("Tone mapping"), DENOISE("AI noise reduction"), DEVELOP("DNG development"),
     EDITS("Edit copy"), CHECK_FACES("Check saved frame"), PHOTO_FACE("Face in photo"),
-    RETOUCH("Face retouch"), STYLE("Photo style"), AUTO_FILTER("Auto filter"), FILTER("Colour filter")
+    RETOUCH("Face retouch"), BALANCE("Auto balance"), STYLE("Photo style"), AUTO_FILTER("Auto filter"), FILTER("Colour filter")
 }
 
 /** Derived from the upright photograph. No face locations or pixels are stored in the graph. */
@@ -171,6 +171,14 @@ internal class CapturePlan private constructor(
                 else -> null
             }
         }
+        rule(SPACING, "Use the preview histogram to choose separate shadow and highlight exposures.") {
+            when {
+                !active(HDR) -> "No HDR bracket was requested."
+                c.hdr != HdrMode.AUTO -> "Forced HDR retains the standard spacing."
+                !active(CONTRAST) || s.spacing == null -> "Use the standard spacing without a reliable estimate."
+                else -> null
+            }
+        }
         rule(NIGHT, if (photo) "The scene stayed dark and steady. No face was detected, so Luma tried three exposures."
             else "You selected Night mode for a three-frame capture.") {
             val software = active(SOFTWARE)
@@ -188,6 +196,18 @@ internal class CapturePlan private constructor(
                 c.tapPriority -> "Your focus tap has priority."
                 face -> "A recent face could move across the burst."
                 !s.facesChecked -> "Auto Night needs a recent face check."
+                else -> null
+            }
+        }
+        rule(EXPOSURE, if (s.meterAdvice < 0) "Slide down to protect highlights"
+            else "Slide up to lift shadows") {
+            when {
+                !active(COACH) || !photo -> "Exposure advice follows the Photo framing coach."
+                !active(STEADY) -> "Wait for a steady preview."
+                active(DEVICE) || active(FLASH) || active(HDR) || active(NIGHT) -> "Capture processing has priority."
+                active(FACE) || c.tapPriority || c.baseEv != 0 -> "Subject metering or your exposure choice has priority."
+                s.meterAdvice != -1 && s.meterAdvice != 1 -> "No consistent exposure correction is indicated."
+                !c.evStep.isFinite() || c.evStep <= 0f || s.meterAdvice !in c.evRange -> "Exposure adjustment unavailable."
                 else -> null
             }
         }
@@ -274,6 +294,13 @@ internal class CapturePlan private constructor(
                 else -> null
             }
         }
+        rule(BALANCE, "Use the learned tone and colour correction at your chosen strength.") {
+            when {
+                !active(EDITS) -> reason(EDITS)
+                look?.hasBalance != true -> "Auto balance is off."
+                else -> null
+            }
+        }
         rule(STYLE, "Apply the selected ${look?.style?.title} style using an adaptive colour recipe.") {
             when {
                 !active(EDITS) -> reason(EDITS)
@@ -317,7 +344,11 @@ internal class CapturePlan private constructor(
         )
     }
 
-    val bracket get() = if (this[HDR]) candidates else emptyList()
+    val bracket: List<Int> = when {
+        !this[HDR] -> emptyList()
+        this[SPACING] -> exposureOptions(input.baseEv, input.evStep, input.evRange, input.scene.spacing).ifEmpty { candidates }
+        else -> candidates
+    }
     val frames get() = if (this[NIGHT]) 3 else 1 + bracket.size
     val makeCopy get() = this[SOFTWARE] || this[EDITS]
     val filter get() = if (!this[FILTER]) null

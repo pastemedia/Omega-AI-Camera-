@@ -1,0 +1,281 @@
+{
+  "seed": 35021,
+  "parity_ev": [
+    [
+      2.0,
+      1.0
+    ],
+    [
+      0.67,
+      1.67
+    ],
+    [
+      2.0,
+      0.67
+    ],
+    [
+      2.0,
+      1.0
+    ],
+    [
+      2.0,
+      0.67
+    ],
+    [
+      2.0,
+      2.0
+    ],
+    [
+      1.67,
+      1.67
+    ]
+  ],
+  "candidate_ev": [
+    0.67,
+    1.0,
+    1.33,
+    1.67,
+    2.0
+  ],
+  "selected_alpha": 0.05,
+  "train_best_constant_ev": [
+    2.0,
+    0.67
+  ],
+  "train_exposures": 3564,
+  "dev_model_selection": [
+    {
+      "alpha": 0.001,
+      "utility_points": 95.71955947849496
+    },
+    {
+      "alpha": 0.01,
+      "utility_points": 95.71296084450329
+    },
+    {
+      "alpha": 0.05,
+      "utility_points": 95.7748798981863
+    }
+  ],
+  "model_sha256": "7540a6d42c7a7dc918894ed25c55391b5b52661810572ad767837edba7ad5fc8",
+  "dev": {
+    "all": {
+      "exposures": 648,
+      "fallback": 0,
+      "darker_counts": [
+        190,
+        86,
+        51,
+        43,
+        278
+      ],
+      "brighter_counts": [
+        506,
+        44,
+        44,
+        34,
+        20
+      ],
+      "fixed_1_33": {
+        "coverage_pct": 96.335166788123,
+        "common_with_base_pct": 73.05331620441815,
+        "below_40pct_pair_overlap_pct": 10.493827160493826,
+        "bright_frame_time_ratio": 2.514026749043657,
+        "utility_points": 92.06635807181601,
+        "mean_darker_ev": 1.33,
+        "mean_brighter_ev": 1.33
+      },
+      "train_best_constant": {
+        "coverage_pct": 97.58179101651805,
+        "common_with_base_pct": 74.70203010688158,
+        "below_40pct_pair_overlap_pct": 7.175925925925926,
+        "bright_frame_time_ratio": 1.591072967509838,
+        "utility_points": 94.71715573955069,
+        "mean_darker_ev": 2.0,
+        "mean_brighter_ev": 0.6699999999999999
+      },
+      "learned": {
+        "coverage_pct": 97.52421089106082,
+        "common_with_base_pct": 79.88149523462506,
+        "below_40pct_pair_overlap_pct": 3.1635802469135803,
+        "bright_frame_time_ratio": 1.8393411424514934,
+        "utility_points": 95.7748798981863,
+        "mean_darker_ev": 1.4026851851851851,
+        "mean_brighter_ev": 0.8307407407407407
+      },
+      "oracle": {
+        "coverage_pct": 97.72407800354368,
+        "common_with_base_pct": 80.16215090234911,
+        "below_40pct_pair_overlap_pct": 3.5493827160493825,
+        "bright_frame_time_ratio": 1.7950825143346725,
+        "utility_points": 96.03285433994513,
+        "mean_darker_ev": 1.3427469135802468,
+        "mean_brighter_ev": 0.8075925925925925
+      }
+    },
+    "auto_contrast": {
+      "exposures": 70,
+      "fallback": 0,
+      "darker_counts": [
+        14,
+        4,
+        14,
+        11,
+        27
+      ],
+      "brighter_counts": [
+        43,
+        8,
+        4,
+        10,
+        5
+      ],
+      "fixed_1_33": {
+        "coverage_pct": 93.19031084656085,
+        "common_with_base_pct": 64.77048197751323,
+        "below_40pct_pair_overlap_pct": 7.857142857142857,
+        "bright_frame_time_ratio": 2.5140267490436576,
+        "utility_points": 90.17449842736666,
+        "mean_darker_ev": 1.3299999999999998,
+        "mean_brighter_ev": 1.3299999999999998
+      },
+      "train_best_constant": {
+        "coverage_pct": 95.4902447089947,
+        "common_with_base_pct": 58.80518353174602,
+        "below_40pct_pair_overlap_pct": 19.28571428571429,
+        "bright_frame_time_ratio": 1.591072967509837,
+        "utility_points": 90.04485388177913,
+        "mean_darker_ev": 2.0,
+        "mean_brighter_ev": 0.6700000000000002
+      },
+      "learned": {
+        "coverage_pct": 93.95171957671955,
+        "common_with_base_pct": 65.18053488756614,
+        "below_40pct_pair_overlap_pct": 5.714285714285714,
+        "bright_frame_time_ratio": 2.089910056418491,
+        "utility_points": 91.3395154747871,
+        "mean_darker_ev": 1.491,
+        "mean_brighter_ev": 0.9832857142857142
+      },
+      "oracle": {
+        "coverage_pct": 95.25566302910055,
+        "common_with_base_pct": 64.37396660052912,
+        "below_40pct_pair_overlap_pct": 10.714285714285714,
+        "bright_frame_time_ratio": 1.9469906627338045,
+        "utility_points": 92.52622192273718,
+        "mean_darker_ev": 1.5098571428571428,
+        "mean_brighter_ev": 0.9068571428571429
+      }
+    }
+  },
+  "test": {
+    "all": {
+      "exposures": 1620,
+      "fallback": 0,
+      "darker_counts": [
+        466,
+        225,
+        135,
+        95,
+        699
+      ],
+      "brighter_counts": [
+        1154,
+        154,
+        97,
+        128,
+        87
+      ],
+      "fixed_1_33": {
+        "coverage_pct": 96.20319465877914,
+        "common_with_base_pct": 69.47251782550296,
+        "below_40pct_pair_overlap_pct": 14.25925925925926,
+        "bright_frame_time_ratio": 2.5140267490436576,
+        "utility_points": 91.4665790151745,
+        "mean_darker_ev": 1.3299999999999998,
+        "mean_brighter_ev": 1.3299999999999998
+      },
+      "train_best_constant": {
+        "coverage_pct": 96.56334840820759,
+        "common_with_base_pct": 71.9979790023434,
+        "below_40pct_pair_overlap_pct": 7.685185185185185,
+        "bright_frame_time_ratio": 1.5910729675098376,
+        "utility_points": 93.65840641827727,
+        "mean_darker_ev": 2.0,
+        "mean_brighter_ev": 0.67
+      },
+      "learned": {
+        "coverage_pct": 97.05839906264289,
+        "common_with_base_pct": 75.62527684899406,
+        "below_40pct_pair_overlap_pct": 6.111111111111111,
+        "bright_frame_time_ratio": 1.9402922708926578,
+        "utility_points": 94.66358073681897,
+        "mean_darker_ev": 1.4033456790123457,
+        "mean_brighter_ev": 0.8913271604938271
+      },
+      "oracle": {
+        "coverage_pct": 97.283361196845,
+        "common_with_base_pct": 75.92434520747601,
+        "below_40pct_pair_overlap_pct": 6.049382716049383,
+        "bright_frame_time_ratio": 1.9344017637914106,
+        "utility_points": 94.96660494949029,
+        "mean_darker_ev": 1.2463333333333333,
+        "mean_brighter_ev": 0.888895061728395
+      }
+    },
+    "auto_contrast": {
+      "exposures": 236,
+      "fallback": 0,
+      "darker_counts": [
+        11,
+        8,
+        18,
+        26,
+        173
+      ],
+      "brighter_counts": [
+        141,
+        30,
+        19,
+        26,
+        20
+      ],
+      "fixed_1_33": {
+        "coverage_pct": 91.73109649639046,
+        "common_with_base_pct": 59.92611719240427,
+        "below_40pct_pair_overlap_pct": 14.194915254237289,
+        "bright_frame_time_ratio": 2.5140267490436576,
+        "utility_points": 87.48771508114213,
+        "mean_darker_ev": 1.33,
+        "mean_brighter_ev": 1.33
+      },
+      "train_best_constant": {
+        "coverage_pct": 92.57383376490897,
+        "common_with_base_pct": 60.100188078703695,
+        "below_40pct_pair_overlap_pct": 12.923728813559322,
+        "bright_frame_time_ratio": 1.5910729675098376,
+        "utility_points": 88.91018882931749,
+        "mean_darker_ev": 2.0,
+        "mean_brighter_ev": 0.67
+      },
+      "learned": {
+        "coverage_pct": 93.36691531308853,
+        "common_with_base_pct": 60.91371429692405,
+        "below_40pct_pair_overlap_pct": 9.745762711864407,
+        "bright_frame_time_ratio": 2.0967948769543563,
+        "utility_points": 89.88349495333,
+        "mean_darker_ev": 1.8166525423728812,
+        "mean_brighter_ev": 0.9879661016949153
+      },
+      "oracle": {
+        "coverage_pct": 93.7482835059636,
+        "common_with_base_pct": 61.28977974929381,
+        "below_40pct_pair_overlap_pct": 8.47457627118644,
+        "bright_frame_time_ratio": 2.0650561870862023,
+        "utility_points": 90.49284620846747,
+        "mean_darker_ev": 1.654406779661017,
+        "mean_brighter_ev": 0.9723305084745762
+      }
+    }
+  }
+}

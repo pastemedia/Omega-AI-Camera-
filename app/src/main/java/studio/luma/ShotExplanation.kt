@@ -35,6 +35,12 @@ internal fun CapturePlan.notes(result: String, processed: ProcessingTrace? = nul
             else -> "Automatic multi-frame capture was off."
         })
     }
+    if (this@notes[SPACING]) {
+        val offsets = bracket.joinToString(" and ") {
+            "%+.2f EV".format(java.util.Locale.ROOT, (it-input.baseEv)*input.evStep)
+        }
+        note("HDR spacing", "The model planned $offsets relative to your exposure, within the camera’s limits.")
+    }
     if (input.tapPriority) note("Focus", "Your focus tap took priority over automatic face metering.")
     if (this@notes[MOTION]) note("Motion protection", "Luma requested the 30 fps exposure range to limit motion blur.")
     if (merged != null && frames > 1) {

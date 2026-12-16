@@ -130,13 +130,14 @@ internal fun CameraBar(
         Row(Modifier.align(Alignment.CenterEnd)) {
             if (lens.mode != Mode.PRO) {
                 val look = lens.look
-                val selected = lens.enhance && (look.hasFilter || look.hasRetouch ||
+                val selected = lens.enhance && (look.hasFilter || look.hasBalance || look.hasRetouch ||
                     (look.hasStyle && look.style != PhotoStyle.NATURAL))
                 val label = buildList {
                     add("Styles, retouch and filters")
                     if (lens.enhance) {
                         if (look.hasStyle) add(look.style.title)
                         if (look.hasRetouch) add("Face retouch")
+                        if (look.hasBalance) add("Auto balance")
                         if (look.hasFilter) add("${look.filter.title} filter")
                     }
                 }.joinToString()

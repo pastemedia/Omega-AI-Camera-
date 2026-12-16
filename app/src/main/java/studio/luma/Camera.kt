@@ -67,6 +67,8 @@ class Lens(val activity: MainActivity) {
     var captureStatus by mutableStateOf("")
         private set
     private val history = SceneHistory()
+    private var meterModel: MeterModel? = null
+    private var bracketModel: BracketModel? = null
     private val depthBudget by lazy { depthFits(activity) }
     private var evidence by mutableStateOf(SceneEvidence())
     private var tapPriority by mutableStateOf(false)
@@ -135,6 +137,20 @@ class Lens(val activity: MainActivity) {
     private var closed = false
     var face by mutableStateOf<RectF?>(null)
     private val main = activity.mainExecutor
+
+    init {
+        val app = activity.applicationContext
+        worker.execute {
+            val meter = MeterModel.load(app)
+            val bracket = BracketModel.load(app)
+            main.execute {
+                if (!closed) {
+                    meterModel = meter
+                    bracketModel = bracket
+                }
+            }
+        }
+    }
     fun message(text: String) = Toast.makeText(activity,text,Toast.LENGTH_SHORT).show()
 
     fun open() {
@@ -385,7 +401,12 @@ class Lens(val activity: MainActivity) {
         val pixels = sample.pixels
         val now = SystemClock.elapsedRealtime()
         val current = Scene(pixels, previous.takeIf { history.snapshot(now).fresh })
-        history.update(current, now)
+        val eligible = mode == Mode.AUTO && !deviceProcessing && !flash && !current.moving
+        val direction = if (eligible && coaching && ev == 0 && !tapPriority)
+            meterModel?.predict(pixels) ?: 0 else 0
+        val spacing = if (eligible && enhance && current.contrast && softwareHdr == HdrMode.AUTO)
+            bracketModel?.predict(pixels) else null
+        history.update(current, now, direction, spacing)
         evidence = history.snapshot(now)
         scene = current
         val decision = previewPlan

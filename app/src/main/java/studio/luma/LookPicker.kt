@@ -33,7 +33,7 @@ import kotlin.math.roundToInt
 private enum class EditTab(val label: String) { STYLES("Styles"), RETOUCH("Retouch"), FILTERS("Filters") }
 
 private data class RenderedLook(
-    val look: Look, val image: ImageBitmap, val face: String, val filter: String
+    val look: Look, val image: ImageBitmap, val face: String, val filter: String, val balance: String
 )
 
 private fun Bitmap.scaledTo(limit: Int): Bitmap {
@@ -83,9 +83,10 @@ private fun rememberFrames(source: Bitmap?, choice: () -> Look, page: () -> Edit
                             withContext(Dispatchers.Default) {
                                 val output = if (look.hasEdits) engine.render(look) else bitmap
                                 RenderedLook(look, output.asImageBitmap(),
-                                    if (look.retouch > 0f) engine.faceStatus() else "",
-                                    if (look.filter == PhotoFilter.AUTO && look.filterStrength > 0f)
-                                        engine.filterStatus() else "")
+                                    face = if (look.hasRetouch) engine.faceStatus() else "",
+                                    filter = if (look.filter == PhotoFilter.AUTO && look.hasFilter)
+                                        engine.filterStatus() else "",
+                                    balance = if (look.hasBalance) engine.balanceStatus() else "")
                             }
                         }
                     }
@@ -240,11 +241,12 @@ private fun EditControls(
                         }
                     }
                     EditTab.RETOUCH -> {
+                        Strength("Auto balance", choice.balance) { change(choice.copy(balance = it)) }
+                        CorrectionNote(status?.balance, "Adjusts light and white balance on device without scanning faces.")
+                        HorizontalDivider(Modifier.padding(vertical = 9.dp), color = Color(0xff343438))
                         Strength("Face retouch", choice.retouch) { change(choice.copy(retouch = it)) }
-                        Text("Gently softens skin while preserving texture. Face detection runs offline on this device.",
-                            color = Color.LightGray, fontSize = 14.sp, lineHeight = 20.sp)
-                        status?.face?.takeIf(String::isNotBlank)?.let { Notice(it) }
-                        if (choice.retouch > 0f) {
+                        CorrectionNote(status?.face, "Softens skin while preserving texture. Face detection runs offline.")
+                        if (choice.hasRetouch) {
                             TextButton(onClick = { change(choice.copy(retouch = 0f)) }) {
                                 Text("Turn off retouch", color = gold)
                             }
@@ -267,6 +269,14 @@ private fun EditControls(
             }
         }
     }
+}
+
+@Composable
+private fun CorrectionNote(status: String?, hint: String) {
+    val active = !status.isNullOrBlank()
+    Text(if (active) status.orEmpty() else hint,
+        Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite },
+        color = if (active) gold else Color.LightGray, fontSize = 13.sp, lineHeight = 18.sp)
 }
 
 @Composable

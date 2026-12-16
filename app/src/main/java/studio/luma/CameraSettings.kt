@@ -128,7 +128,7 @@ fun CameraSettings(l: Lens, guides: GuidePrefs, dismiss: () -> Unit) {
                 InsetLine()
                 Setting("Histogram", Mark.HISTOGRAM, guides.histogram) { guides.histogram = it }
             }
-            Note("The coach suggests framing and tilt adjustments in Photo and Portrait.")
+            Note("The coach suggests framing and tilt adjustments in Photo and Portrait. In Photo, exposure hints can also suggest a slide up or down.")
             ModeSettings(l)
             Note("Swipe to change modes. Tap to focus, slide vertically for exposure and pinch to zoom. Either volume key takes a photo.")
             Row(Modifier.fillMaxWidth().padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {

@@ -1,3 +1,5 @@
+See [Luma 3.5 camera and retouch training](skills/README.md) for the exposure, HDR, colour balance and skin models.
+
 # Luma 3.2 training and evaluation
 
 ## What changed

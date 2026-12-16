@@ -323,7 +323,11 @@ private fun BoxScope.FinderOverlay(
     if (plan[Skill.COACH] && ready && tap == null)
         CoachOverlay(l.coach, if (guides.horizon) 0f else level)
     val evLabel = if (supportsEv && (l.ev != 0 || dragging)) "%+.1f EV".format(l.ev*exposure.exposureCompensationStep.toFloat()) else ""
-    val hint = l.scene?.hint(l.mode).orEmpty().takeUnless { plan.frames > 1 || plan[Skill.DEVICE] }.orEmpty()
+    val hint = when {
+        plan[Skill.EXPOSURE] && ready && tap == null && !dragging -> plan.reason(Skill.EXPOSURE)
+        plan.frames > 1 || plan[Skill.DEVICE] -> ""
+        else -> l.scene?.hint(l.mode).orEmpty()
+    }
     val status = l.captureStatus.ifEmpty {
         listOf(plan.effect,evLabel.ifEmpty { hint }).filter(String::isNotEmpty).joinToString("  ·  ")
     }

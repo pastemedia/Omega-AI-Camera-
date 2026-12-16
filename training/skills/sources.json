@@ -1,0 +1,562 @@
+[
+  {
+    "name": "green_point_park.hdr",
+    "split": "train",
+    "group": "green_point_park",
+    "author": "Greg Zaal",
+    "url": "https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/1k/green_point_park_1k.hdr",
+    "sha256": "e58425aa1a4ba915796c2b5500eb0b960160249cfd0cf7fcd617d55b9ab89b60"
+  },
+  {
+    "name": "fireplace.hdr",
+    "split": "train",
+    "group": "fireplace",
+    "author": "Greg Zaal",
+    "url": "https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/1k/fireplace_1k.hdr",
+    "sha256": "0714732201d821679614be876c7f595f08d28efe832d3f922eae8308029e0d6a"
+  },
+  {
+    "name": "cayley_interior.hdr",
+    "split": "train",
+    "group": "cayley_interior",
+    "author": "Greg Zaal",
+    "url": "https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/1k/cayley_interior_1k.hdr",
+    "sha256": "3567e630f4ee862596e2b044640258eee580597504a5ee4cb2fcfbcfbe52c271"
+  },
+  {
+    "name": "lebombo.hdr",
+    "split": "train",
+    "group": "lebombo",
+    "author": "Greg Zaal",
+    "url": "https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/1k/lebombo_1k.hdr",
+    "sha256": "a02c9615adeba91a753c3e4737c3ce7a719273df822eeaa85d24982bd43c9ecb"
+  },
+  {
+    "name": "autoshop_01.hdr",
+    "split": "train",
+    "group": "autoshop_01",
+    "author": "Oliksiy Yakovlyev",
+    "url": "https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/1k/autoshop_01_1k.hdr",
+    "sha256": "234578c4ab8efd6611c17f0ba8b2ed6554045a175f6b9f5b716f4c9740a05903"
+  },
+  {
+    "name": "artist_workshop.hdr",
+    "split": "train",
+    "group": "artist_workshop",
+    "author": "Oliksiy Yakovlyev",
+    "url": "https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/1k/artist_workshop_1k.hdr",
+    "sha256": "f6da9025acadb1149c973fe2bef53d55f4e7144285a87ec1a357520fbcad4767"
+  },
+  {
+    "name": "paul_lobe_haus.hdr",
+    "split": "train",
+    "group": "paul_lobe_haus",
+    "author": "Greg Zaal",
+    "url": "https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/1k/paul_lobe_haus_1k.hdr",
+    "sha256": "d933e4b75c0c7197e06facbfebaba6b99022c001815e4ebeeec0c89b43458d9b"
+  },
+  {
+    "name": "empty_warehouse_01.hdr",
+    "split": "train",
+    "group": "empty_warehouse_01",
+    "author": "Sergej Majboroda",
+    "url": "https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/1k/empty_warehouse_01_1k.hdr",
+    "sha256": "9b3d611cadc32c3a0c7e084ce5611c0650293881c4a041e7fa13748fe0dc6451"
+  },
+  {
+    "name": "veranda.hdr",
+    "split": "train",
+    "group": "veranda",
+    "author": "Greg Zaal",
+    "url": "https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/1k/veranda_1k.hdr",
+    "sha256": "10dc644020922b34b999c7949aec139476788109b193b2ecd18cc1d0d03b3d8d"
+  },
+  {
+    "name": "ballroom.hdr",
+    "split": "train",
+    "group": "ballroom",
+    "author": "Sergej Majboroda",
+    "url": "https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/1k/ballroom_1k.hdr",
+    "sha256": "ed82cd88ab800ec1b90af07a53f27787b00114678c4ec048fcc5267d407f105c"
+  },
+  {
+    "name": "rostock_laage_airport.hdr",
+    "split": "train",
+    "group": "rostock_laage_airport",
+    "author": "Greg Zaal",
+    "url": "https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/1k/rostock_laage_airport_1k.hdr",
+    "sha256": "9e5e543df28a37130faadaecdcf3e7768fa64c9a06326929505252fa535d1c96"
+  },
+  {
+    "name": "wooden_lounge.hdr",
+    "split": "train",
+    "group": "wooden_lounge",
+    "author": "Greg Zaal",
+    "url": "https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/1k/wooden_lounge_1k.hdr",
+    "sha256": "f160ef7575e24a634f120f31f67c480923aa46f589ed4987756f9a8f1c5c1433"
+  },
+  {
+    "name": "thatch_chapel.hdr",
+    "split": "train",
+    "group": "thatch_chapel",
+    "author": "Dimitrios Savva, Jarod Guest",
+    "url": "https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/1k/thatch_chapel_1k.hdr",
+    "sha256": "70def2c1e0f6d817e8aa185df40d85820a6ab51fc1b9e86c94d447fcba41ffa1"
+  },
+  {
+    "name": "large_corridor.hdr",
+    "split": "train",
+    "group": "large_corridor",
+    "author": "Sergej Majboroda",
+    "url": "https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/1k/large_corridor_1k.hdr",
+    "sha256": "5de5e2bf0e20505e83c072cd2861f4b4d83ad84790a9e17d5001416449115f4f"
+  },
+  {
+    "name": "leadenhall_market.hdr",
+    "split": "train",
+    "group": "leadenhall_market",
+    "author": "Andreas Mischok",
+    "url": "https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/1k/leadenhall_market_1k.hdr",
+    "sha256": "06d1e27d9c12c1821103fbd83546d63ce5b03392b47e76dc87231aa50933a975"
+  },
+  {
+    "name": "studio_small_09.hdr",
+    "split": "train",
+    "group": "studio_small_09",
+    "author": "Sergej Majboroda",
+    "url": "https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/1k/studio_small_09_1k.hdr",
+    "sha256": "e7cfda5f4e98e623db12b8bfd0184e048488e4855d9c83e2751fb44a32e80c45"
+  },
+  {
+    "name": "kloppenheim_02.hdr",
+    "split": "train",
+    "group": "kloppenheim_02",
+    "author": "Greg Zaal",
+    "url": "https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/1k/kloppenheim_02_1k.hdr",
+    "sha256": "04d23c6b243742b5046310b29211aec671d7a0570f3596e1a6b43e614c9acadf"
+  },
+  {
+    "name": "shanghai_bund.hdr",
+    "split": "train",
+    "group": "shanghai_bund",
+    "author": "Greg Zaal",
+    "url": "https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/1k/shanghai_bund_1k.hdr",
+    "sha256": "77276a6b67cbf09611efc46e55871eead34e1fc6fa107db412207b91cf74697e"
+  },
+  {
+    "name": "kiara_1_dawn.hdr",
+    "split": "train",
+    "group": "kiara_1_dawn",
+    "author": "Greg Zaal",
+    "url": "https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/1k/kiara_1_dawn_1k.hdr",
+    "sha256": "ee70fb8c8fb3e34566802191d83b299e179ecc392b97639e6c750f66e161c8e2"
+  },
+  {
+    "name": "venice_sunset.hdr",
+    "split": "train",
+    "group": "venice_sunset",
+    "author": "Greg Zaal",
+    "url": "https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/1k/venice_sunset_1k.hdr",
+    "sha256": "92fe2b29b1957828fb8925a57633540bbba5bf380d9285ed553443e834249352"
+  },
+  {
+    "name": "golden_gate_hills.hdr",
+    "split": "train",
+    "group": "golden_gate_hills",
+    "author": "Dimitrios Savva, Jarod Guest",
+    "url": "https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/1k/golden_gate_hills_1k.hdr",
+    "sha256": "46231ea2016c1b203233ea68f9cd1651c209b2972d928b41aec05ee23e981af0"
+  },
+  {
+    "name": "noon_grass.hdr",
+    "split": "train",
+    "group": "noon_grass",
+    "author": "Greg Zaal",
+    "url": "https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/1k/noon_grass_1k.hdr",
+    "sha256": "63413e8b3d8b4c394396d05ab9c7c590a8d70e2cf45187054d198d42f0209939"
+  },
+  {
+    "name": "spruit_sunrise.hdr",
+    "split": "train",
+    "group": "spruit_sunrise",
+    "author": "Greg Zaal",
+    "url": "https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/1k/spruit_sunrise_1k.hdr",
+    "sha256": "38199a31e945906f6778431e989256a92d9d78b0cfc0f902accad9f5244bf50f"
+  },
+  {
+    "name": "rural_asphalt_road.hdr",
+    "split": "train",
+    "group": "rural_asphalt_road",
+    "author": "Alexander Scholten",
+    "url": "https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/1k/rural_asphalt_road_1k.hdr",
+    "sha256": "fe0d56709df60ac5c6bda1b5dac35ec0a381060b49d38b82e3ac8802609d1afd"
+  },
+  {
+    "name": "rooitou_park.hdr",
+    "split": "train",
+    "group": "rooitou_park",
+    "author": "Greg Zaal",
+    "url": "https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/1k/rooitou_park_1k.hdr",
+    "sha256": "af15cb5ca49de469e2ee74fcb6622cb32b36e3f9ee95504fc762d9c3d62c5163"
+  },
+  {
+    "name": "spaichingen_hill.hdr",
+    "split": "train",
+    "group": "spaichingen_hill",
+    "author": "Andreas Mischok",
+    "url": "https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/1k/spaichingen_hill_1k.hdr",
+    "sha256": "dcfc8c37c639e42bbe2a6dc78b00dedae47b21f2c223f4150f9c8a1c1bc7567a"
+  },
+  {
+    "name": "symmetrical_garden_02.hdr",
+    "split": "train",
+    "group": "symmetrical_garden_02",
+    "author": "Dimitrios Savva, Jarod Guest",
+    "url": "https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/1k/symmetrical_garden_02_1k.hdr",
+    "sha256": "da663ab988f41e9403014b4f5435c1712246c0d12ce1489a7d5c6a971bbd2915"
+  },
+  {
+    "name": "belfast_farmhouse.hdr",
+    "split": "train",
+    "group": "belfast_farmhouse",
+    "author": "Dimitrios Savva, Jarod Guest",
+    "url": "https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/1k/belfast_farmhouse_1k.hdr",
+    "sha256": "7aa5538b854914a2ceb9636cfb0fd95860caf80472a7620accee28235ab06b98"
+  },
+  {
+    "name": "preller_drive.hdr",
+    "split": "train",
+    "group": "preller_drive",
+    "author": "Greg Zaal",
+    "url": "https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/1k/preller_drive_1k.hdr",
+    "sha256": "d7e5a72a533e791608372e4f31cff7047f5316fd39fbb646485405bd79c17f93"
+  },
+  {
+    "name": "buikslotermeerplein.hdr",
+    "split": "train",
+    "group": "buikslotermeerplein",
+    "author": "Greg Zaal",
+    "url": "https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/1k/buikslotermeerplein_1k.hdr",
+    "sha256": "cd2c5fb4cb6d14887c6b268dafb7ac50a59ac1d6a2be5b17fa32b7c34f94e2d8"
+  },
+  {
+    "name": "immenstadter_horn.hdr",
+    "split": "train",
+    "group": "immenstadter_horn",
+    "author": "Andreas Mischok",
+    "url": "https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/1k/immenstadter_horn_1k.hdr",
+    "sha256": "799dd5a7b4b8db725b7d998bfa5fa7077bddb3e87e92d1ac04962309e87ee21c"
+  },
+  {
+    "name": "sunset_jhbcentral.hdr",
+    "split": "train",
+    "group": "sunset_jhbcentral",
+    "author": "Greg Zaal, Dimitrios Savva",
+    "url": "https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/1k/sunset_jhbcentral_1k.hdr",
+    "sha256": "39a9c6b391e9bda935501eb5abbe200c38959f054902050ca198d82e9f20b65b"
+  },
+  {
+    "name": "pretoria_gardens.hdr",
+    "split": "train",
+    "group": "pretoria_gardens",
+    "author": "Dimitrios Savva, Jarod Guest",
+    "url": "https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/1k/pretoria_gardens_1k.hdr",
+    "sha256": "5f58369dd2b1fd46898556aa5b2002f15ef6bce7a6fdefcaf75174bd2efc663f"
+  },
+  {
+    "name": "studio_country_hall.hdr",
+    "split": "dev",
+    "group": "studio_country_hall",
+    "author": "Sergej Majboroda",
+    "url": "https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/1k/studio_country_hall_1k.hdr",
+    "sha256": "3e5b7ed89e94b0d5ab5c2e5fd8012a9c89503f10a5690e35481553b0dc802026"
+  },
+  {
+    "name": "comfy_cafe.hdr",
+    "split": "dev",
+    "group": "comfy_cafe",
+    "author": "Sergej Majboroda",
+    "url": "https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/1k/comfy_cafe_1k.hdr",
+    "sha256": "b06adca688a9ec6abb2ca37fe41dd5aca2e179c1b68b66cf6cc63b22241aefab"
+  },
+  {
+    "name": "small_hangar_01.hdr",
+    "split": "dev",
+    "group": "small_hangar_01",
+    "author": "Sergej Majboroda",
+    "url": "https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/1k/small_hangar_01_1k.hdr",
+    "sha256": "2ddc8b58715d325fde50f35bafe3cbe37434252bb51e1b744697f902bfebfb98"
+  },
+  {
+    "name": "autumn_park.hdr",
+    "split": "dev",
+    "group": "autumn_park",
+    "author": "Sergej Majboroda",
+    "url": "https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/1k/autumn_park_1k.hdr",
+    "sha256": "91037dc96644c9eec4d15da74cd941727027d0044be2eab53a19ab5a221c0e3b"
+  },
+  {
+    "name": "evening_meadow.hdr",
+    "split": "dev",
+    "group": "evening_meadow",
+    "author": "Alexander Scholten",
+    "url": "https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/1k/evening_meadow_1k.hdr",
+    "sha256": "d33d046de1c2ae24a78522a53bf1005484732f1f2f3b2396429e43e2fe4355ea"
+  },
+  {
+    "name": "rooftop_night.hdr",
+    "split": "dev",
+    "group": "rooftop_night",
+    "author": "Greg Zaal",
+    "url": "https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/1k/rooftop_night_1k.hdr",
+    "sha256": "ae4b5c0ce8ad9e69be22ab485197bec8e90a40205e76ea1a1f491c74fb554500"
+  },
+  {
+    "name": "brown_photostudio_02.hdr",
+    "split": "test",
+    "group": "brown_photostudio_02",
+    "author": "Sergej Majboroda",
+    "url": "https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/1k/brown_photostudio_02_1k.hdr",
+    "sha256": "469abc5e6035b6c450bae8adbb448f8d1fa7c51d9e384e501516c28352c91b58"
+  },
+  {
+    "name": "metro_noord.hdr",
+    "split": "test",
+    "group": "metro_noord",
+    "author": "Greg Zaal",
+    "url": "https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/1k/metro_noord_1k.hdr",
+    "sha256": "c752d74f5ad49538f335018935d03bbd6fbc754e1bbdafdd7cb575b13ba3cb65"
+  },
+  {
+    "name": "royal_esplanade.hdr",
+    "split": "test",
+    "group": "royal_esplanade",
+    "author": "Greg Zaal",
+    "url": "https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/1k/royal_esplanade_1k.hdr",
+    "sha256": "fec2166383a45eca3700f9abd020bc0ba490741c7ae22f91b5c2fa420a98e4d1"
+  },
+  {
+    "name": "hotel_room.hdr",
+    "split": "test",
+    "group": "hotel_room",
+    "author": "Greg Zaal",
+    "url": "https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/1k/hotel_room_1k.hdr",
+    "sha256": "a9cbe87f526df3a70041edcdbef86c95dda1cde961c5c69b1c84633d2f703fa7"
+  },
+  {
+    "name": "machine_shop_02.hdr",
+    "split": "test",
+    "group": "machine_shop_02",
+    "author": "Sergej Majboroda",
+    "url": "https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/1k/machine_shop_02_1k.hdr",
+    "sha256": "51daf55cce4919262ddab7f224cff97f66daf341a5c96d31ef6a43b71ff18c99"
+  },
+  {
+    "name": "reading_room.hdr",
+    "split": "test",
+    "group": "reading_room",
+    "author": "Greg Zaal",
+    "url": "https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/1k/reading_room_1k.hdr",
+    "sha256": "a258676673c09f07e26f4a62ff6695d2424b9bd33606feaca21cd4135c62f8d3"
+  },
+  {
+    "name": "pine_attic.hdr",
+    "split": "test",
+    "group": "pine_attic",
+    "author": "Sergej Majboroda",
+    "url": "https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/1k/pine_attic_1k.hdr",
+    "sha256": "0de6c843a820c05fc922f8ce502cec44ea617428dbdad788c20d71341c62a535"
+  },
+  {
+    "name": "industrial_pipe_and_valve_01.hdr",
+    "split": "test",
+    "group": "industrial_pipe_and_valve_01",
+    "author": "Philip Modin",
+    "url": "https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/1k/industrial_pipe_and_valve_01_1k.hdr",
+    "sha256": "3cdc7b53ddc93659e4dc0d65eaae780ea115022cc2220dc47e41e9aa930b5a87"
+  },
+  {
+    "name": "canary_wharf.hdr",
+    "split": "test",
+    "group": "canary_wharf",
+    "author": "Andreas Mischok",
+    "url": "https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/1k/canary_wharf_1k.hdr",
+    "sha256": "4fe003f4e548a66d80dc40623976d5d1f85453ffa94c28179375676eba6e7326"
+  },
+  {
+    "name": "wide_street_01.hdr",
+    "split": "test",
+    "group": "wide_street_01",
+    "author": "Sergej Majboroda",
+    "url": "https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/1k/wide_street_01_1k.hdr",
+    "sha256": "7f1d096001e9d206a7ad03666049af5c5705ba800337eb2bd35c1a31e3625d36"
+  },
+  {
+    "name": "sunflowers.hdr",
+    "split": "test",
+    "group": "sunflowers",
+    "author": "Sergej Majboroda",
+    "url": "https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/1k/sunflowers_1k.hdr",
+    "sha256": "395c2090bc3a54718d3d08668adb2969fe20bd631f6186459f5c022a1e2bdfc6"
+  },
+  {
+    "name": "spiaggia_di_mondello.hdr",
+    "split": "test",
+    "group": "spiaggia_di_mondello",
+    "author": "Andreas Mischok",
+    "url": "https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/1k/spiaggia_di_mondello_1k.hdr",
+    "sha256": "7fe3227764fd224629bb92b794917493aaf16bbd9eb610d1fb12a1a52f43603c"
+  },
+  {
+    "name": "goegap.hdr",
+    "split": "test",
+    "group": "goegap",
+    "author": "Greg Zaal",
+    "url": "https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/1k/goegap_1k.hdr",
+    "sha256": "56bb97ac7fcbfcbc91116adfb96e26b9da54475dabb7ec2c442f41bf99cda085"
+  },
+  {
+    "name": "snowy_park_01.hdr",
+    "split": "test",
+    "group": "snowy_park_01",
+    "author": "Oliksiy Yakovlyev",
+    "url": "https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/1k/snowy_park_01_1k.hdr",
+    "sha256": "568ee3a777e07dd69eb77722cebd8cf02b361b990922d7f36ef22caf67d5101d"
+  },
+  {
+    "name": "little_paris_eiffel_tower.hdr",
+    "split": "test",
+    "group": "little_paris_eiffel_tower",
+    "author": "Dimitrios Savva, Jarod Guest",
+    "url": "https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/1k/little_paris_eiffel_tower_1k.hdr",
+    "sha256": "b8415a8921e806e86d61d8b3bc177dac107f666c59070462be11dccfd08274f2"
+  },
+  {
+    "name": "KSC-20170104-PH_SWW01_0009.jpg",
+    "url": "https://images-assets.nasa.gov/image/KSC-20170104-PH_SWW01_0009/KSC-20170104-PH_SWW01_0009~medium.jpg",
+    "author": "NASA/Bill White",
+    "group": "otter",
+    "split": "test",
+    "sha256": "9a54a17edb2a7a1147c9a8c6d6fe16686111e07c375324bf776f06ef0777787c"
+  },
+  {
+    "name": "KSC-20201028-PH-JBS02_0011.jpg",
+    "url": "https://images-assets.nasa.gov/image/KSC-20201028-PH-JBS02_0011/KSC-20201028-PH-JBS02_0011~medium.jpg",
+    "author": "NASA/Ben Smegelsky",
+    "group": "coastal-dunes",
+    "split": "train",
+    "sha256": "b8e1e0a7996f27b33bb3b4fcb91d7b20c67333bcca2858784c6a6bd8fbf43cb0"
+  },
+  {
+    "name": "KSC-20161213-PH_SWW01_0012.jpg",
+    "url": "https://images-assets.nasa.gov/image/KSC-20161213-PH_SWW01_0012/KSC-20161213-PH_SWW01_0012~medium.jpg",
+    "author": "NASA/Bill White",
+    "group": "tortoise",
+    "split": "train",
+    "sha256": "58b253f8d205f5f413a3b30608300d59cf4d3598eb33e99fd35f8133a731de1a"
+  },
+  {
+    "name": "KSC-20170104-PH_SWW01_0003.jpg",
+    "url": "https://images-assets.nasa.gov/image/KSC-20170104-PH_SWW01_0003/KSC-20170104-PH_SWW01_0003~medium.jpg",
+    "author": "NASA/Bill White",
+    "group": "alligators",
+    "split": "train",
+    "sha256": "e5c00f6454ac18c86c20c5ffed9d1a3a231280378ee687bdb76141cd5ca131fe"
+  },
+  {
+    "name": "KSC-20170104-PH_GEB01_0006.jpg",
+    "url": "https://images-assets.nasa.gov/image/KSC-20170104-PH_GEB01_0006/KSC-20170104-PH_GEB01_0006~medium.jpg",
+    "author": "NASA/Glenn Benson",
+    "group": "coopers-hawk",
+    "split": "dev",
+    "sha256": "402fbd7e11d57cdd51be1c92e74525dda0ea3496fb9b998627382d1f2e967357"
+  },
+  {
+    "name": "KSC-20170130-PH_SWW01_0005.jpg",
+    "url": "https://images-assets.nasa.gov/image/KSC-20170130-PH_SWW01_0005/KSC-20170130-PH_SWW01_0005~medium.jpg",
+    "author": "NASA/Bill White",
+    "group": "vulture",
+    "split": "train",
+    "sha256": "9a946f93f98ea4fe19b35bdb2e0c74541fd17da4a74ee60a80cc640e6b62e332"
+  },
+  {
+    "name": "KSC-20160325-PH-SWW01_0041.jpg",
+    "url": "https://images-assets.nasa.gov/image/KSC-20160325-PH-SWW01_0041/KSC-20160325-PH-SWW01_0041~medium.jpg",
+    "author": "NASA/Bill White",
+    "group": "spoonbills",
+    "split": "test",
+    "sha256": "b1b09aecc04709ce1d8f68cce0203041e953fdb140694407f2844dedf1ebc568"
+  },
+  {
+    "name": "KSC-20160325-PH-SWW01_0029.jpg",
+    "url": "https://images-assets.nasa.gov/image/KSC-20160325-PH-SWW01_0029/KSC-20160325-PH-SWW01_0029~medium.jpg",
+    "author": "NASA/Bill White",
+    "group": "swallowtail",
+    "split": "train",
+    "sha256": "c285d589a3d13529e089fb1149fee093e42460d2bd25999824be611eea80f090"
+  },
+  {
+    "name": "KSC-20160325-PH-JBS02_0010.jpg",
+    "url": "https://images-assets.nasa.gov/image/KSC-20160325-PH-JBS02_0010/KSC-20160325-PH-JBS02_0010~medium.jpg",
+    "author": "NASA/Ben Smegelsky",
+    "group": "bald-eagle",
+    "split": "train",
+    "sha256": "46e9e918ea20767d8e2b5fb37e3cfe4d80b91cb1a3ab2df505ce5402ef14ebd6"
+  },
+  {
+    "name": "KSC-20210111-PH-JBS01_0033.jpg",
+    "url": "https://images-assets.nasa.gov/image/KSC-20210111-PH-JBS01_0033/KSC-20210111-PH-JBS01_0033~medium.jpg",
+    "author": "NASA/Ben Smegelsky",
+    "group": "wild-pig",
+    "split": "train",
+    "sha256": "0155898a92bae7afde185d66cf4a201ad8a45db1038cf8072d34a1e41a4b49a9"
+  },
+  {
+    "name": "KSC-20170504-PH_SWW01_0001.jpg",
+    "url": "https://images-assets.nasa.gov/image/KSC-20170504-PH_SWW01_0001/KSC-20170504-PH_SWW01_0001~medium.jpg",
+    "author": "NASA/Bill White",
+    "group": "rabbit",
+    "split": "dev",
+    "sha256": "1535c60934b63e2dfb9b7d0d2c0094b7d761af57e53fdb6699bb22e5e41b2be8"
+  },
+  {
+    "name": "KSC-20210111-PH-JBS01_0046.jpg",
+    "url": "https://images-assets.nasa.gov/image/KSC-20210111-PH-JBS01_0046/KSC-20210111-PH-JBS01_0046~medium.jpg",
+    "author": "NASA/Ben Smegelsky",
+    "group": "sandpipers",
+    "split": "train",
+    "sha256": "d234d1d124a07139854cdf6e066659aa906abbcafa81216b08c274ee20ba2e41"
+  },
+  {
+    "name": "KSC-20210111-PH-JBS01_0072.jpg",
+    "url": "https://images-assets.nasa.gov/image/KSC-20210111-PH-JBS01_0072/KSC-20210111-PH-JBS01_0072~medium.jpg",
+    "author": "NASA/Ben Smegelsky",
+    "group": "blue-heron",
+    "split": "train",
+    "sha256": "5fa4ff62cdb7be3dec779ecaee54f383d864f3d154ff51f0391cda91ef9dea1f"
+  },
+  {
+    "name": "KSC-20210111-PH-JBS01_0021.jpg",
+    "url": "https://images-assets.nasa.gov/image/KSC-20210111-PH-JBS01_0021/KSC-20210111-PH-JBS01_0021~medium.jpg",
+    "author": "NASA/Ben Smegelsky",
+    "group": "pelican",
+    "split": "test",
+    "sha256": "6d17d7886666a04a7839519246e698e95c3fa879b2dcb83eb1c37d845e30a2f5"
+  },
+  {
+    "name": "KSC-20210315-PH-JBS01_0001.jpg",
+    "url": "https://images-assets.nasa.gov/image/KSC-20210315-PH-JBS01_0001/KSC-20210315-PH-JBS01_0001~medium.jpg",
+    "author": "NASA/Ben Smegelsky",
+    "group": "spider-web",
+    "split": "test",
+    "sha256": "c00d0ca9b0bb406dd53fe7987ea641c8b36bc80a5be36205e1b16b2f88d583e2"
+  },
+  {
+    "name": "KSC-20201013-PH-JBS02_0017.jpg",
+    "url": "https://images-assets.nasa.gov/image/KSC-20201013-PH-JBS02_0017/KSC-20201013-PH-JBS02_0017~medium.jpg",
+    "author": "NASA/Ben Smeglesky",
+    "group": "cape-canaveral-lighthouse",
+    "split": "train",
+    "sha256": "8b84cbfa6bd096d891fdbd589ca6191a8ec7cd9415f97ea957176113ac59674b"
+  }
+]

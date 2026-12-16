@@ -10,9 +10,11 @@ From the repository root, run the following command using the [Android build pre
 
     ./gradlew :app:testDebugUnitTest --tests 'studio.luma.DecisionReportTest'
 
-Open `app/build/reports/luma-decisions.html` in a browser. It works offline. The 18 examples use the Android decision code with simulated observations, settings, frame alignment results, colour samples and face checks. A filled dot means a condition was met or a skill was enabled. The camera can still reject a request, and a model may decide to skip a particular image. The examples measure neither image quality nor capture speed.
+Open `app/build/reports/luma-decisions.html` in a browser. It works offline. The 22 examples use the Android decision code with simulated observations, settings, frame alignment results, colour samples and face checks. A filled dot means a condition was met or a skill was enabled. The camera can still reject a request, and a model may decide to skip a particular image. The examples measure neither image quality nor capture speed.
 
 ## Inputs and priorities
+
+Compare **Protect highlights** with **Keep manual exposure** to see how the camera suppresses learned advice after you set EV. **Adaptive HDR spacing** uses a simulated histogram and the packaged bracket model. **Balance a JPEG** shows an edit that can run without checking for faces. See [training and evaluation](training/skills/README.md) for the distinction between learned predictions and the graph rules.
 
 | Situation | Decision |
 | --- | --- |
@@ -21,6 +23,8 @@ Open `app/build/reports/luma-decisions.html` in a browser. It works offline. The
 | Focus tap | Give manual focus priority over face metering and Auto Night for six seconds. |
 | Device HDR, Night or Portrait extension active | Let the phone handle capture. Skip Luma stacking, software tone and noise filtering. Requested styles, face retouch and filters can still run on a copy. |
 | Pro mode | Retain camera output. Use RAW + JPEG only when bound. DNG development requires RAW and user opt-in. |
+| Exposure advice | In standard Photo, the framing coach shows a hint after two steady samples agree. Suppress it for manual EV, focus priority, a recent face, bursts and flash. Never move the slider automatically. |
+| HDR spacing | For Auto HDR the model chooses each offset separately. Forced HDR and missing estimates retain the standard ±1.33 EV target. Lens limits take priority. |
 | Flash requested and available | Take one exposure, including when Luma HDR is set to On. |
 | Two steady high-contrast samples | Auto HDR can request up to two extra exposures within the camera’s EV range. Forced HDR skips the contrast and stability requirements. |
 | Three steady samples with mean luminance below 58 on a 0–255 scale | If Auto Night is enabled, require a successful face check within 2.4 seconds and no recent face. A positive detection lasts 2.4 seconds even if the next check misses it. HDR has priority. |
@@ -31,14 +35,15 @@ Open `app/build/reports/luma-decisions.html` in a browser. It works offline. The
 
 ## Edit decisions
 
-An edit recipe holds a style and strength, a face retouch strength and a filter and intensity. The graph has 26 nodes in total. These decisions govern image edits.
+An edit recipe holds a style and strength, independent balance and face retouch strengths and a filter and intensity. The graph has 29 nodes in total. These decisions govern image edits.
 
 | Decision | Input and outcome |
 | --- | --- |
 | Edit copy | A nonempty enabled recipe permits a copy in Photo, Night or Portrait. Explicit edits in review use an independent recipe and skip the capture passes. |
 | Check saved frame | Run one face check on an upright thumbnail for retouch or an Auto filter. Manual filters and styles require no such check. |
 | Face in photo | Use only detection on the photograph for this decision. Distinguish an unavailable check from a successful check with no face. |
-| Face retouch | Require a detected face. The renderer checks landmarks, samples local skin colours and softly adjusts luminance in the cheeks and forehead. Missing landmarks or sharp edges can prevent any change. |
+| Auto balance | Estimate midtone, temperature, tint and contrast corrections from the photo. Apply bounded curves at the selected strength before style and filter. |
+| Face retouch | Require a detected face. Use a learned texture-dependent smoothing weight when possible. The renderer checks landmarks, samples local skin colours and softly adjusts luminance in the cheeks and forehead. Missing landmarks or sharp edges can prevent any change. |
 | Photo style | Infer a recipe for the selected style. Reuse its prediction while changing the slider. Fall back to local statistics when the model is unavailable. |
 | Auto filter and Colour filter | Auto checks a 100 × 100 colour sample. With a face, it uses only strong cast corrections. Manual filters work independently of the detector. A filter runs after style grading. |
 

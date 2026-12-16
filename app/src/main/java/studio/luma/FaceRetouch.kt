@@ -69,13 +69,13 @@ internal object FaceRetouch {
     }
 
     /** Gently even out luminance without changing face shape or skin colour. */
-    fun apply(photo: Bitmap, faces: List<FaceRegion>, strength: Float): Boolean {
+    fun apply(photo: Bitmap, faces: List<FaceRegion>, strength: Float, model: SkinModel? = null): Boolean {
         if (!strength.isFinite() || strength <= 0f || faces.isEmpty() || photo.isRecycled ||
             !photo.isMutable || photo.config != Bitmap.Config.ARGB_8888) return false
         var changed = false
         for (face in faces) {
             try {
-                if (smooth(photo, face, min(strength, 1f))) changed = true
+                if (smooth(photo, face, min(strength, 1f), model)) changed = true
             } catch (_: OutOfMemoryError) {
                 break
             } catch (failure: RuntimeException) {
@@ -91,7 +91,7 @@ internal object FaceRetouch {
         return abs((pixel shr 16 and 255) - green - rg) >= 32 || abs((pixel and 255) - green - bg) >= 32
     }
 
-    private fun smooth(photo: Bitmap, face: FaceRegion, strength: Float): Boolean {
+    private fun smooth(photo: Bitmap, face: FaceRegion, strength: Float, model: SkinModel?): Boolean {
         val a = face.eyeA ?: return false
         val b = face.eyeB ?: return false
         val nose = face.nose ?: return false
@@ -149,6 +149,7 @@ internal object FaceRetouch {
         val negative = cheek(-1)
         val positive = cheek(1)
         if (negative == null && positive == null) return false
+        val texture = model?.texture(photo, ox, oy, dx * sign, dy * sign)
 
         // A ring of original rows keeps the filter independent of scan direction.
         val rows = Array(radius * 2 + 1) { IntArray(w) }
@@ -205,8 +206,14 @@ internal object FaceRetouch {
                 val detail = (36 - (brightest - darkest)).coerceIn(0,16) / 16f
                 if (detail == 0f) continue
                 val weight = strength * min(1f, edge * 1.6f) * detail * min(1f, (36-mismatch)/20f)
-                val average = (n+s+e+west+farN+farS+farE+farW) * .125f
-                val delta = ((average - luma) * .45f * weight).roundToInt().coerceIn(-5,5)
+                val residual8 = n+s+e+west+farN+farS+farE+farW - 8*luma
+                // Missing weights or incomplete texture samples retain the 3.4
+                // coefficient. The model cannot override any mask or edge veto.
+                val gain = if (model == null || texture == null) .45f else {
+                    val gradient = abs(n + farN - s - farS) + abs(e + farE - west - farW)
+                    model.gain(texture, residual8, brightest - darkest, gradient)
+                }
+                val delta = (residual8 * .125f * gain * weight).roundToInt().coerceIn(-5,5)
                 if (delta == 0) continue
                 // Vivid makeup may be as bright as skin. Reject chromatic
                 // edges in the support region as well as at the centre.

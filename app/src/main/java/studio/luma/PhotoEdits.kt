@@ -14,21 +14,26 @@ internal fun sampleColours(source: Bitmap): IntArray {
     }
 }
 
-internal class ColourPass(private val style: StyleRenderer?, private val filter: FilterRenderer?) {
+internal class ColourPass(
+    private val style: StyleRenderer?, private val filter: FilterRenderer?, private val balance: BalancePass?
+) {
     fun render(pixel: Int, x: Int, y: Int): Int {
-        val graded = style?.render(pixel, x, y) ?: pixel
+        val balanced = balance?.render(pixel) ?: pixel
+        val graded = style?.render(balanced, x, y) ?: balanced
         return filter?.render(graded) ?: graded
     }
 }
 
 internal class EditTrace {
     var face: CaptureNote? = null
+    var balance: CaptureNote? = null
+    var balanced = false
     var style: CaptureNote? = null
     var filter: CaptureNote? = null
     var retouched = false
     var appliedFilter: PhotoFilter? = null
-    val changed get() = retouched || style != null || appliedFilter != null
-    val notes get() = listOfNotNull(face, style, filter)
+    val changed get() = balanced || retouched || style != null || appliedFilter != null
+    val notes get() = listOfNotNull(face, balance, style, filter)
 }
 
 /**
@@ -45,6 +50,8 @@ internal class PhotoEdits(
     private val predict: (Context, Bitmap, PhotoStyle) -> FloatArray? = Retouch::predict
 ) {
     private val faces by lazy { detect(source) }
+    private val skin by lazy { SkinModel.load(context) }
+    private val correction by lazy { BalanceModel.load(context)?.predict(samples) }
     private val recipes = mutableMapOf<PhotoStyle, FloatArray?>()
 
     fun prepare(target: Bitmap, initial: CapturePlan, trace: EditTrace): ColourPass? {
@@ -61,7 +68,7 @@ internal class PhotoEdits(
             StyleRenderer(it.style, samples, it.strength, recipe, target.width, target.height)
         }
         if (look.hasRetouch) {
-            trace.retouched = plan[RETOUCH] && FaceRetouch.apply(target, regions.orEmpty(), look.retouch)
+            trace.retouched = plan[RETOUCH] && FaceRetouch.apply(target, regions.orEmpty(), look.retouch, skin)
             val detail = when {
                 !plan[RETOUCH] -> "${plan.reason(RETOUCH)} Retouch skipped."
                 !trace.retouched -> "No suitable skin detail to soften. Retouch skipped."
@@ -69,6 +76,17 @@ internal class PhotoEdits(
             }
             trace.face = CaptureNote("Face retouch", detail)
         }
+        val balance = if (plan[BALANCE]) {
+            val recipe = correction
+            val pass = recipe?.let { BalancePass(it, look.balance) }?.takeIf { it.changed }
+            trace.balanced = pass != null
+            trace.balance = CaptureNote("Auto balance", when {
+                recipe == null -> "The balance model was unavailable. Correction skipped."
+                pass == null -> "No balance correction needed at this strength."
+                else -> "${look.balance.percent()} · ${recipe.describe()}."
+            })
+            pass
+        } else null
         val chosen = plan.filter
         if (look.hasFilter) {
             trace.appliedFilter = chosen
@@ -80,8 +98,8 @@ internal class PhotoEdits(
             }
             trace.filter = CaptureNote(if (plan[AUTO_FILTER]) "Auto filter" else "Filter", detail)
         }
-        if (renderer == null && chosen == null) return null
-        return ColourPass(renderer, chosen?.let { FilterRenderer(it, look.filterStrength) })
+        if (renderer == null && chosen == null && balance == null) return null
+        return ColourPass(renderer, chosen?.let { FilterRenderer(it, look.filterStrength) }, balance)
     }
 
     fun apply(target: Bitmap, plan: CapturePlan, trace: EditTrace = EditTrace()): EditTrace {
@@ -105,6 +123,7 @@ internal class EditPreview(context: Context, private val source: Bitmap) {
         return output
     }
 
+    fun balanceStatus() = trace.balance?.detail.orEmpty()
     fun faceStatus() = trace.face?.detail.orEmpty()
     fun filterStatus() = trace.filter?.detail.orEmpty()
 }

@@ -1,0 +1,189 @@
+{
+  "model_sha256": "75364837f206a2304b17decf73c58da640ecedf5bdcc88f6c2bbeafc0625b848",
+  "hdr_scenes": {
+    "train": 33,
+    "dev": 6,
+    "test": 15
+  },
+  "views_per_scene": 12,
+  "ev_offsets": [
+    -2.75,
+    -2.0,
+    -1.25,
+    -0.4,
+    0.0,
+    0.4,
+    1.25,
+    2.0,
+    2.75
+  ],
+  "curves": [
+    "clip",
+    "shoulder",
+    "contrast"
+  ],
+  "threshold": 0.8999999761581421,
+  "train": {
+    "cases": 10692,
+    "advised": 5908,
+    "correct": 5905,
+    "wrong_direction": 0,
+    "precision": 0.99949,
+    "correction_recall": 0.82842,
+    "neutral_count": 3564,
+    "neutral_advised": 3,
+    "clean_count": 1188,
+    "clean_advised": 0,
+    "confusion_lower_none_lift": [
+      [
+        3067,
+        497,
+        0
+      ],
+      [
+        2,
+        3561,
+        1
+      ],
+      [
+        0,
+        726,
+        2838
+      ]
+    ]
+  },
+  "dev": {
+    "cases": 1944,
+    "advised": 1062,
+    "correct": 1062,
+    "wrong_direction": 0,
+    "precision": 1.0,
+    "correction_recall": 0.81944,
+    "neutral_count": 648,
+    "neutral_advised": 0,
+    "clean_count": 216,
+    "clean_advised": 0,
+    "confusion_lower_none_lift": [
+      [
+        539,
+        109,
+        0
+      ],
+      [
+        0,
+        648,
+        0
+      ],
+      [
+        0,
+        125,
+        523
+      ]
+    ]
+  },
+  "test": {
+    "cases": 4860,
+    "advised": 2675,
+    "correct": 2665,
+    "wrong_direction": 0,
+    "precision": 0.99626,
+    "correction_recall": 0.82253,
+    "neutral_count": 1620,
+    "neutral_advised": 10,
+    "clean_count": 540,
+    "clean_advised": 2,
+    "confusion_lower_none_lift": [
+      [
+        1449,
+        171,
+        0
+      ],
+      [
+        10,
+        1610,
+        0
+      ],
+      [
+        0,
+        404,
+        1216
+      ]
+    ]
+  },
+  "test_by_offset": {
+    "-2.75": [
+      0,
+      56,
+      484
+    ],
+    "-2.0": [
+      0,
+      96,
+      444
+    ],
+    "-1.25": [
+      0,
+      252,
+      288
+    ],
+    "-0.4": [
+      0,
+      540,
+      0
+    ],
+    "0.0": [
+      2,
+      538,
+      0
+    ],
+    "0.4": [
+      8,
+      532,
+      0
+    ],
+    "1.25": [
+      376,
+      164,
+      0
+    ],
+    "2.0": [
+      533,
+      7,
+      0
+    ],
+    "2.75": [
+      540,
+      0,
+      0
+    ]
+  },
+  "test_compressed": {
+    "cases": 1620,
+    "advised": 680,
+    "correct": 680,
+    "wrong_direction": 0,
+    "precision": 1.0,
+    "correction_recall": 0.62963,
+    "neutral_count": 540,
+    "neutral_advised": 0,
+    "clean_count": 180,
+    "clean_advised": 0,
+    "confusion_lower_none_lift": [
+      [
+        338,
+        202,
+        0
+      ],
+      [
+        0,
+        540,
+        0
+      ],
+      [
+        0,
+        198,
+        342
+      ]
+    ]
+  }
+}

@@ -175,10 +175,14 @@ internal fun processPhoto(
         } else person
     } else null
     val pixels = sampleColours(photo)
-    val renderer = if (plan[Skill.EDITS])
-        PhotoEdits(context, photo, pixels).prepare(photo, plan, trace.edits) else null
     // A phone-processed JPEG or a fused bracket already has its own tone mapping.
     val tone = if (plan[Skill.TONE]) Tone(Scene(pixels).average, mode == Mode.NIGHT) else null
+    val renderer = if (plan[Skill.EDITS]) {
+        // Account for the shadow lift that the full-resolution pass will apply.
+        val gradedSample = if (tone != null && plan[Skill.BALANCE])
+            IntArray(pixels.size) { tone.render(pixels[it], 0, 1f) } else pixels
+        PhotoEdits(context, photo, gradedSample).prepare(photo, plan, trace.edits)
+    } else null
     if (tone == null) {
         if (renderer != null) photo.transformBands { pixel, x, y -> renderer.render(pixel, x, y) }
         return true

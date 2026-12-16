@@ -7,6 +7,7 @@ import android.view.inspector.WindowInspector
 import java.io.File
 import androidx.activity.compose.setContent
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -49,7 +50,8 @@ class LookUiTest {
             onNodeWithText("Film").assertIsSelected()
             strength("Style strength", .5f)
             onNodeWithText("Retouch").performClick()
-            onNodeWithText("Off").assertExists()
+            onAllNodesWithText("Off").assertCountEquals(2)
+            strength("Auto balance", .6f)
             strength("Face retouch", .3f)
             onNodeWithText("Filters").performClick()
             onNodeWithText("Auto").performScrollTo().performClick()
@@ -58,12 +60,47 @@ class LookUiTest {
             onNodeWithText("Styles").performClick()
             onNodeWithText("Film").assertIsSelected()
             onNodeWithText("Apply").performClick()
-            assertEquals(Look(PhotoStyle.FILM, .5f, .3f, PhotoFilter.AUTO, .8f), saved)
+            assertEquals(Look(PhotoStyle.FILM, .5f, .3f, PhotoFilter.AUTO, .8f, balance = .6f), saved)
         }
     }
 
+    @Test fun balanceOnlyCanSaveACopyAndDoesNotEnableRetouch() {
+        open(Look(strength = 0f), editing = true)
+        with(compose) {
+            onNodeWithText("Retouch").performClick()
+            onNodeWithText("Save copy").assertIsNotEnabled()
+            strength("Auto balance", .4f)
+            onNodeWithText("Save copy").assertIsEnabled()
+            onNodeWithText("Turn off retouch").assertDoesNotExist()
+            onNodeWithText("Off").assertExists()
+            strength("Auto balance", 0f)
+            onNodeWithText("Save copy").assertIsNotEnabled()
+            strength("Auto balance", .7f)
+            onNodeWithText("Save copy").performClick()
+            assertEquals(Look(strength = 0f, balance = .7f), saved)
+        }
+    }
+
+    @Test fun cameraRestoresAndClampsBalanceWithMissingValuesOff() {
+        val prefs = compose.activity.getSharedPreferences("look-ui-test", android.content.Context.MODE_PRIVATE)
+        prefs.edit().clear().putFloat("intensity", 0f).apply()
+        val previous = Look.restore(prefs)
+        assertFalse(previous.hasBalance)
+        assertFalse(previous.hasEdits)
+        previous.copy(balance = 1.4f).save(prefs)
+        assertEquals(1f, Look.restore(prefs).balance, 0f)
+        previous.copy(balance = Float.NaN).save(prefs)
+        assertEquals(previous, Look.restore(prefs))
+        previous.copy(balance = .25f).save(prefs)
+        open(Look.restore(prefs))
+        compose.onNodeWithText("Retouch").performClick()
+        compose.onNodeWithText("25%").assertExists()
+        compose.onNodeWithText("Apply").performClick()
+        assertEquals(previous.copy(balance = .25f), saved)
+    }
+
     @Test fun resetAllowsCameraToDisableEverything() {
-        open(Look(retouch = .4f, filter = PhotoFilter.NOIR))
+        open(Look(retouch = .4f, filter = PhotoFilter.NOIR, balance = .3f))
         compose.onNodeWithText("Reset").performClick()
         compose.onNodeWithText("Apply").assertIsEnabled().performClick()
         assertEquals(Look(strength = 0f), saved)
@@ -85,28 +122,52 @@ class LookUiTest {
         }
     }
 
+    // Optional fixtures stay outside the application and repository.
+    private val previewDir get() = System.getenv("LUMA_PREVIEW_DIR")?.let(::File)
+
+    private fun previewFrame() = previewDir?.resolve("finderview.jpg")?.takeIf { it.isFile }?.readBytes()?.let {
+        BitmapFactory.decodeByteArray(it, 0, it.size)
+    } ?: Bitmap.createBitmap(120, 160, Bitmap.Config.ARGB_8888).apply { eraseColor(0xff5989bc.toInt()) }
+
+    private fun screenshot(name: String) {
+        val directory = previewDir ?: return
+        val image = compose.runOnIdle {
+            val root = WindowInspector.getGlobalWindowViews().last { it !== compose.activity.window.decorView }
+            Bitmap.createBitmap(root.width, root.height, Bitmap.Config.ARGB_8888).also { root.draw(Canvas(it)) }
+        }
+        directory.resolve(name).outputStream().use {
+            check(image.compress(Bitmap.CompressFormat.PNG, 100, it))
+        }
+    }
+
+    @Test fun previewAndSaveAutoBalance() {
+        open(Look(strength = 0f), editing = true, source = previewFrame())
+        with(compose) {
+            onNodeWithText("Retouch").performClick()
+            strength("Auto balance", .6f)
+            waitUntil(10_000) {
+                onAllNodesWithContentDescription("Combined preview").fetchSemanticsNodes().isNotEmpty() &&
+                    onAllNodes(hasProgressBarRangeInfo(ProgressBarRangeInfo.Indeterminate)).fetchSemanticsNodes().isEmpty()
+            }
+            onNodeWithText("60%").assertIsDisplayed()
+            onNodeWithText("Auto balance").assertIsDisplayed()
+            screenshot("balance.png")
+            onNodeWithText("Save copy").performClick()
+            assertEquals(Look(strength = 0f, balance = .6f), saved)
+        }
+    }
+
     @Test fun previewAndSaveAManualFilter() {
-        // The optional screenshot fixture stays outside the application and repository.
-        val directory = System.getenv("LUMA_PREVIEW_DIR")?.let(::File)
-        val frame = directory?.resolve("finderview.jpg")?.takeIf { it.isFile }?.readBytes()?.let {
-            BitmapFactory.decodeByteArray(it, 0, it.size)
-        } ?: Bitmap.createBitmap(120, 160, Bitmap.Config.ARGB_8888).apply { eraseColor(0xff5989bc.toInt()) }
-        open(Look(strength = 0f), editing = true, source = frame)
+        open(Look(strength = 0f), editing = true, source = previewFrame())
         with(compose) {
             onNodeWithText("Filters").performClick()
             onNodeWithText("Warm").performScrollTo().performClick()
             onNodeWithText("Warm").assertIsSelected()
             onNodeWithText("Filter intensity").assertExists()
             waitUntil(10_000) { onAllNodesWithContentDescription("Combined preview").fetchSemanticsNodes().isNotEmpty() }
-            if (directory != null) {
+            if (previewDir != null) {
                 waitUntil(10_000) { onAllNodesWithText("S").fetchSemanticsNodes().isEmpty() }
-                val screenshot = runOnIdle {
-                    val root = WindowInspector.getGlobalWindowViews().last { it !== activity.window.decorView }
-                    Bitmap.createBitmap(root.width, root.height, Bitmap.Config.ARGB_8888).also { root.draw(Canvas(it)) }
-                }
-                directory.resolve("editor.png").outputStream().use {
-                    check(screenshot.compress(Bitmap.CompressFormat.PNG, 100, it))
-                }
+                screenshot("editor.png")
             }
             onNodeWithText("Save copy").performClick()
             assertEquals(Look(strength = 0f, filter = PhotoFilter.WARM), saved)

@@ -1,0 +1,367 @@
+{
+  "seed": 35014,
+  "train": 11424,
+  "epochs": 104,
+  "sha256": "779675a48192a8e10bf76f470048792f932fbe74386d4c4d38d6874421df20ed",
+  "bytes": 7988,
+  "metric": "mean absolute RGB error, 8-bit levels",
+  "dev": {
+    "degraded": {
+      "cases": 616,
+      "before": 20.7040664699763,
+      "after": 14.905274142090548,
+      "improved": 511,
+      "tied": 40,
+      "worse": 65,
+      "worst_delta": 8.67722800925926
+    },
+    "clean": {
+      "cases": 88,
+      "before": 0.0,
+      "after": 1.75368265993266,
+      "improved": 0,
+      "tied": 31,
+      "worse": 57,
+      "worst_delta": 9.504521122685185
+    },
+    "exposure": {
+      "cases": 88,
+      "before": 25.077062262161544,
+      "after": 17.381123518167787,
+      "improved": 66,
+      "tied": 11,
+      "worse": 11,
+      "worst_delta": 6.038302951388889
+    },
+    "cast": {
+      "cases": 88,
+      "before": 11.290049748789984,
+      "after": 7.762275533108866,
+      "improved": 76,
+      "tied": 6,
+      "worse": 6,
+      "worst_delta": 8.67722800925926
+    },
+    "contrast": {
+      "cases": 88,
+      "before": 4.372458170024902,
+      "after": 4.448672790184834,
+      "improved": 41,
+      "tied": 21,
+      "worse": 26,
+      "worst_delta": 8.186487268518519
+    },
+    "combined": {
+      "cases": 352,
+      "before": 26.047223777214423,
+      "after": 18.68621178829309,
+      "improved": 328,
+      "tied": 2,
+      "worse": 22,
+      "worst_delta": 7.126265914351855
+    },
+    "by_source": {
+      "KSC-20170104-PH_GEB01_0006.jpg": {
+        "cases": 56,
+        "before": 18.772466750372022,
+        "after": 14.88637191530258,
+        "improved": 40,
+        "tied": 5,
+        "worse": 11,
+        "worst_delta": 8.186487268518519
+      },
+      "KSC-20170504-PH_SWW01_0001.jpg": {
+        "cases": 56,
+        "before": 20.62362816220238,
+        "after": 15.852898814690807,
+        "improved": 44,
+        "tied": 4,
+        "worse": 8,
+        "worst_delta": 8.67722800925926
+      },
+      "autumn_park.hdr": {
+        "cases": 84,
+        "before": 18.810905694260725,
+        "after": 13.726721528696354,
+        "improved": 77,
+        "tied": 2,
+        "worse": 5,
+        "worst_delta": 1.6362364969135803
+      },
+      "comfy_cafe.hdr": {
+        "cases": 84,
+        "before": 23.032288566468257,
+        "after": 16.043650219539977,
+        "improved": 69,
+        "tied": 14,
+        "worse": 1,
+        "worst_delta": 0.9719328703703702
+      },
+      "evening_meadow.hdr": {
+        "cases": 84,
+        "before": 16.63479777520576,
+        "after": 11.26584947732951,
+        "improved": 73,
+        "tied": 4,
+        "worse": 7,
+        "worst_delta": 2.122588734567901
+      },
+      "rooftop_night.hdr": {
+        "cases": 84,
+        "before": 22.92401815568048,
+        "after": 18.35482631999559,
+        "improved": 67,
+        "tied": 3,
+        "worse": 14,
+        "worst_delta": 5.089891975308641
+      },
+      "small_hangar_01.hdr": {
+        "cases": 84,
+        "before": 21.04056839267343,
+        "after": 12.705354272303058,
+        "improved": 70,
+        "tied": 8,
+        "worse": 6,
+        "worst_delta": 0.9891975308641978
+      },
+      "studio_country_hall.hdr": {
+        "cases": 84,
+        "before": 23.12317892048795,
+        "after": 16.716094737470605,
+        "improved": 71,
+        "tied": 0,
+        "worse": 13,
+        "worst_delta": 4.578028549382715
+      }
+    }
+  },
+  "test": {
+    "degraded": {
+      "cases": 1484,
+      "before": 20.06616256433074,
+      "after": 15.232775359363043,
+      "improved": 1102,
+      "tied": 58,
+      "worse": 324,
+      "worst_delta": 21.30320457175926
+    },
+    "clean": {
+      "cases": 212,
+      "before": 0.0,
+      "after": 3.4966693258829773,
+      "improved": 0,
+      "tied": 43,
+      "worse": 169,
+      "worst_delta": 21.706380208333332
+    },
+    "exposure": {
+      "cases": 212,
+      "before": 23.243342689498167,
+      "after": 16.70285094603497,
+      "improved": 161,
+      "tied": 8,
+      "worse": 43,
+      "worst_delta": 21.30320457175926
+    },
+    "cast": {
+      "cases": 212,
+      "before": 10.760976091620808,
+      "after": 8.582016805155195,
+      "improved": 156,
+      "tied": 6,
+      "worse": 50,
+      "worst_delta": 16.51537181712963
+    },
+    "contrast": {
+      "cases": 212,
+      "before": 4.537185068261559,
+      "after": 5.729679174309923,
+      "improved": 63,
+      "tied": 31,
+      "worse": 118,
+      "worst_delta": 19.598054108796298
+    },
+    "combined": {
+      "cases": 848,
+      "before": 25.480408525233667,
+      "after": 18.903720147510302,
+      "improved": 722,
+      "tied": 13,
+      "worse": 113,
+      "worst_delta": 20.537000868055554
+    },
+    "by_source": {
+      "KSC-20160325-PH-SWW01_0041.jpg": {
+        "cases": 56,
+        "before": 19.644795412739747,
+        "after": 15.361377857349538,
+        "improved": 43,
+        "tied": 1,
+        "worse": 12,
+        "worst_delta": 7.265299479166667
+      },
+      "KSC-20170104-PH_SWW01_0009.jpg": {
+        "cases": 56,
+        "before": 15.75005425347222,
+        "after": 21.476615461722883,
+        "improved": 16,
+        "tied": 0,
+        "worse": 40,
+        "worst_delta": 21.30320457175926
+      },
+      "KSC-20210111-PH-JBS01_0021.jpg": {
+        "cases": 56,
+        "before": 16.604636217551256,
+        "after": 11.95599914227844,
+        "improved": 39,
+        "tied": 0,
+        "worse": 17,
+        "worst_delta": 13.803927951388888
+      },
+      "KSC-20210315-PH-JBS01_0001.jpg": {
+        "cases": 56,
+        "before": 14.43644528666501,
+        "after": 15.325485310226522,
+        "improved": 22,
+        "tied": 2,
+        "worse": 32,
+        "worst_delta": 15.300347222222221
+      },
+      "brown_photostudio_02.hdr": {
+        "cases": 84,
+        "before": 21.048866590424748,
+        "after": 15.71219767324368,
+        "improved": 66,
+        "tied": 10,
+        "worse": 8,
+        "worst_delta": 1.3325135030864246
+      },
+      "canary_wharf.hdr": {
+        "cases": 84,
+        "before": 19.699627516901824,
+        "after": 14.251639086383012,
+        "improved": 57,
+        "tied": 1,
+        "worse": 26,
+        "worst_delta": 3.966628086419753
+      },
+      "goegap.hdr": {
+        "cases": 84,
+        "before": 22.491283275462962,
+        "after": 18.16370655129336,
+        "improved": 68,
+        "tied": 0,
+        "worse": 16,
+        "worst_delta": 3.539882330246914
+      },
+      "hotel_room.hdr": {
+        "cases": 84,
+        "before": 20.126101718658138,
+        "after": 12.987003279320989,
+        "improved": 67,
+        "tied": 10,
+        "worse": 7,
+        "worst_delta": 3.1926601080246915
+      },
+      "industrial_pipe_and_valve_01.hdr": {
+        "cases": 84,
+        "before": 21.72270390119782,
+        "after": 15.07113290435773,
+        "improved": 73,
+        "tied": 5,
+        "worse": 6,
+        "worst_delta": 1.529803240740741
+      },
+      "little_paris_eiffel_tower.hdr": {
+        "cases": 84,
+        "before": 19.007993919018226,
+        "after": 11.808995627572013,
+        "improved": 69,
+        "tied": 3,
+        "worse": 12,
+        "worst_delta": 5.749710648148147
+      },
+      "machine_shop_02.hdr": {
+        "cases": 84,
+        "before": 22.526208158803648,
+        "after": 14.554624921920933,
+        "improved": 68,
+        "tied": 5,
+        "worse": 11,
+        "worst_delta": 4.303433641975309
+      },
+      "metro_noord.hdr": {
+        "cases": 84,
+        "before": 19.98321759259259,
+        "after": 12.467181529247501,
+        "improved": 71,
+        "tied": 4,
+        "worse": 9,
+        "worst_delta": 3.6400945216049365
+      },
+      "pine_attic.hdr": {
+        "cases": 84,
+        "before": 20.837838955026452,
+        "after": 15.055693342151674,
+        "improved": 66,
+        "tied": 0,
+        "worse": 18,
+        "worst_delta": 3.732445987654321
+      },
+      "reading_room.hdr": {
+        "cases": 84,
+        "before": 19.50608385232951,
+        "after": 14.951790192350089,
+        "improved": 62,
+        "tied": 4,
+        "worse": 18,
+        "worst_delta": 5.743537808641976
+      },
+      "royal_esplanade.hdr": {
+        "cases": 84,
+        "before": 19.373295464983833,
+        "after": 12.43537464175485,
+        "improved": 71,
+        "tied": 2,
+        "worse": 11,
+        "worst_delta": 5.172743055555555
+      },
+      "snowy_park_01.hdr": {
+        "cases": 84,
+        "before": 21.026155914719283,
+        "after": 19.659601084839803,
+        "improved": 53,
+        "tied": 0,
+        "worse": 31,
+        "worst_delta": 11.401234567901234
+      },
+      "spiaggia_di_mondello.hdr": {
+        "cases": 84,
+        "before": 19.656488255989125,
+        "after": 15.709138236698996,
+        "improved": 58,
+        "tied": 2,
+        "worse": 24,
+        "worst_delta": 9.187114197530864
+      },
+      "sunflowers.hdr": {
+        "cases": 84,
+        "before": 20.420419054967663,
+        "after": 16.47231580228542,
+        "improved": 64,
+        "tied": 2,
+        "worse": 18,
+        "worst_delta": 5.291570216049383
+      },
+      "wide_street_01.hdr": {
+        "cases": 84,
+        "before": 22.785300351815106,
+        "after": 17.06565129427543,
+        "improved": 69,
+        "tied": 7,
+        "worse": 8,
+        "worst_delta": 3.2278163580246915
+      }
+    }
+  }
+}

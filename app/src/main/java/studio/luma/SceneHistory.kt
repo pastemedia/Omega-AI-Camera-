@@ -7,7 +7,9 @@ internal data class SceneEvidence(
     val contrast: Boolean = false,
     val motion: Boolean = false,
     val face: Boolean = false,
-    val facesChecked: Boolean = false
+    val facesChecked: Boolean = false,
+    val spacing: BracketSpacing? = null,
+    val meterAdvice: Int = 0
 )
 
 /** Main-thread evidence from preview samples. Times use elapsedRealtime milliseconds. */
@@ -19,11 +21,17 @@ internal class SceneHistory {
     private var stillFrames = 0
     private var darkFrames = 0
     private var contrastFrames = 0
+    private var lastDirection = 0
+    private var advice = 0
+    private var bracket: BracketSpacing? = null
 
     private fun clearStreaks() {
         stillFrames = 0
         darkFrames = 0
         contrastFrames = 0
+        lastDirection = 0
+        advice = 0
+        bracket = null
     }
 
     fun reset() {
@@ -34,7 +42,7 @@ internal class SceneHistory {
         clearStreaks()
     }
 
-    fun update(scene: Scene, now: Long) {
+    fun update(scene: Scene, now: Long, direction: Int = 0, spacing: BracketSpacing? = null) {
         val previous = lastSample
         if (previous != null && now - previous !in 0L..FRESH_MS) reset()
         if (previous == now && !scene.moving) return
@@ -47,6 +55,10 @@ internal class SceneHistory {
 
         // Start gathering new evidence during the motion hold. An interruption
         // restarts just the affected streak, so one bright frame vetoes Night.
+        // A single outlying reading must not produce a coaching prompt.
+        advice = if (direction == lastDirection) direction else 0
+        lastDirection = direction
+        bracket = if (scene.contrast) spacing else null
         stillFrames = minOf(2, stillFrames + 1)
         contrastFrames = if (scene.contrast) minOf(2, contrastFrames + 1) else 0
         darkFrames = if (scene.average < 58) minOf(3, darkFrames + 1) else 0
@@ -73,6 +85,8 @@ internal class SceneHistory {
             dark = steady && darkFrames >= 3,
             contrast = steady && contrastFrames >= 2,
             motion = motion,
+            meterAdvice = if (steady) advice else 0,
+            spacing = bracket.takeIf { steady && contrastFrames >= 2 },
             face = lastFace?.let { now - it in 0L until FACE_HOLD_MS } == true,
             facesChecked = lastCheck?.let { now - it in 0L until FACE_HOLD_MS } == true
         )

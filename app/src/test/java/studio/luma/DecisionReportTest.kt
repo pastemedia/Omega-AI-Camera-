@@ -36,6 +36,8 @@ class DecisionReportTest {
                     .put("parents",JSONArray(d.parents.map { it.name })))
             }
             val result = when {
+                focus == SPACING -> p.notes("Saved").first { it.title == "HDR spacing" }.detail
+                focus == BALANCE || focus == EXPOSURE -> p.reason(focus)
                 focus == RETOUCH -> p.reason(RETOUCH)
                 focus == FILTER -> p.reason(FILTER)
                 focus == STYLE -> p.reason(STYLE)
@@ -54,6 +56,20 @@ class DecisionReportTest {
             scenes.put(JSONObject().put("title",title).put("context",context).put("result",result)
                 .put("focus",focus.name).put("nodes",nodes))
         }
+        val app = org.robolectric.RuntimeEnvironment.getApplication()
+        val meter = checkNotNull(MeterModel.load(app))
+        val bracket = checkNotNull(BracketModel.load(app))
+        val high = IntArray(72*96) { (170 + it%80) * 0x010101 }
+        val mixed = IntArray(72*96) { (it%256) * 0x010101 }
+        val over = camera.copy(scene = steady.copy(meterAdvice = meter.predict(high)))
+        scene("Protect highlights", "Two bright, steady samples agree. The camera supports exposure adjustment.",
+            over, EXPOSURE)
+        scene("Keep manual exposure", "The same bright scene with a manual exposure offset.",
+            over.copy(baseEv=1), EXPOSURE, expected=false)
+        scene("Adaptive HDR spacing", "Auto HDR is eligible. The histogram spans deep shadows and highlights.",
+            camera.copy(scene=light.copy(spacing=bracket.predict(mixed))), SPACING, 2)
+        scene("Balance a JPEG", "Auto balance is enabled in review. Face retouch and style are off.",
+            camera.copy(look=Look(strength=0f, balance=.6f)), BALANCE, review=true)
         val portrait = camera.copy(mode = Mode.PORTRAIT, scene = face,
             look = Look(PhotoStyle.PORTRAIT, .6f, retouch = .4f))
         scene("Portrait retouch", "Retouch is at 40%. A face is present in the captured portrait.",
@@ -101,6 +117,6 @@ class DecisionReportTest {
         val report = File("build/reports/luma-decisions.html")
         report.parentFile?.mkdirs()
         report.writeText(template.replace(marker,json))
-        assertEquals(18, JSONArray(json).length())
+        assertEquals(22, JSONArray(json).length())
     }
 }

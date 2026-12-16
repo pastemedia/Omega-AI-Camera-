@@ -1,4 +1,4 @@
-# Luma AI Camera 3.4
+# Luma AI Camera 3.5
 
 | Credit | Details |
 | --- | --- |
@@ -10,16 +10,25 @@ Luma is a still camera for Android 10 or newer. Open **About Luma** on the permi
 
 ## Install
 
-Open `Luma-3.4-debug.apk` on the phone and select **Install** or **Update**. If Android asks, allow installs from that file manager temporarily and disable the permission afterwards. This is a debug build for evaluation. Developers can also use `adb install -r Luma-3.4-debug.apk`. The package name is `studio.luma.camera`. Locally rebuilt APKs may use a different signing key.
+Open `Luma-3.5-debug.apk` on the phone and select **Install** or **Update**. If Android asks, allow installs from that file manager temporarily and disable the permission afterwards. This is a debug build for evaluation. Developers can also use `adb install -r Luma-3.5-debug.apk`. The package name is `studio.luma.camera`. Locally rebuilt APKs may use a different signing key.
 
-## New in version 3.4
+## New in version 3.5
 
-**Before capture**, choose Photo, Night or Portrait and tap the three circles above the viewfinder. **Camera looks** combines three controls on a frozen frame. Tap **Original** to compare. **Apply** remembers the three choices for future enhanced copies. **Reset** clears them and **Cancel** discards adjustments. Selecting an effect enables the copy. Pro captures retain their original JPEG and optional DNG.
+Four small models add exposure advice, variable Auto HDR exposures, Auto balance and texture-aware face retouch. All run offline. Read the [training report](training/skills/README.md) for sources, measured gains, regressions, simulation limits and reproduction instructions.
+
+- **Exposure advice** appears in Photo with the framing coach enabled on supported cameras. If two steady previews agree, Luma can suggest sliding up to lift shadows or down to protect bright areas. Your exposure stays under manual control. Flash, a recent face or focus tap, manual EV, a burst or vendor processing can suppress a suggestion.
+- **Luma HDR Auto** uses preview brightness to select a darker and a brighter exposure separately. **Why this shot** shows the planned offsets when the model was used. The original base exposure is unchanged.
+- **Auto balance** is a new slider under **Retouch**. Begin at a low strength and compare with **Original**. The correction can affect intentionally dark shots and scenes with unusual lighting. It starts off and works independently of face detection.
+- **Face retouch** uses a trained texture model on the cheeks and forehead. The model was trained on simulated skin patches. Use the slider to control how much smoothing you want. It starts off.
+
+## Camera looks and review edits
+
+**Before capture**, choose Photo, Night or Portrait and tap the three circles above the viewfinder. **Camera looks** combines three tabs on a frozen frame. Tap **Original** to compare. **Apply** remembers your choices for future enhanced copies. **Reset** clears them and **Cancel** discards adjustments. Selecting an effect enables the copy. Pro captures retain their original JPEG and optional DNG.
 
 | Control | What it changes |
 | --- | --- |
 | **Styles** | Choose Natural, Vivid, Cinema, Portrait, Film or Moody. Set strength to zero to skip the adaptive grade. |
-| **Retouch** | Adjust **Face retouch**, initially off. Luma uses facial landmarks to gently soften texture on the cheeks and forehead. It leaves facial geometry unchanged. A failed check, missing landmarks or insufficient skin detail can leave the photo unchanged. |
+| **Retouch** | Set **Auto balance** and **Face retouch** independently. Luma uses facial landmarks to gently soften texture on the cheeks and forehead. It leaves facial geometry unchanged. A failed check, missing landmarks or insufficient skin detail can leave the photo unchanged. |
 | **Filters** | Choose None, Auto, Warm, Cool, Chrome, Fade, Mono, Noir or Sepia. Set intensity independently. At 100%, Mono and Noir produce black and white. |
 
 **Auto filter** looks for a consistent colour cast or unusually soft or harsh contrast. It can choose Warm, Cool, Chrome, Fade or no filter. With a detected face it applies stricter thresholds and limits choices to Warm, Cool or none. When face detection is unavailable, Auto skips the filter. Manual filters remain available. Both Auto and retouch are opt-in and run on the phone.
@@ -30,13 +39,13 @@ Open `Luma-3.4-debug.apk` on the phone and select **Install** or **Update**. If 
 
 ## Camera decisions
 
-**Contextual camera decisions** run entirely on the phone. A 26-node decision graph combines recent light, contrast, movement and face checks with your settings and camera capabilities. The shutter locks those choices for the burst. When the frames arrive, Luma checks which images aligned before deciding whether to apply tone mapping and noise reduction. The rules use the existing on-device models and do not learn from your photos.
+**Contextual camera decisions** run entirely on the phone. A 29-node decision graph combines recent light, contrast, movement and face checks with your settings and camera capabilities. The shutter locks those choices for the burst. When the frames arrive, Luma checks which images aligned before deciding whether to apply tone mapping and noise reduction. The rules use the existing on-device models and do not learn from your photos.
 
 **Auto Night** is off by default. In **Photo**, turn on **Save enhanced copy**, turn off **Device HDR** if shown and set **Luma HDR** to **Auto** or **Off** if available. Enable **Auto Night** and hold steady in a dim scene. After three dark samples and a recent check that found no face, Luma can request three frames at the same exposure setting. The viewfinder shows **Auto Night • Hold steady**. Movement, a recent face, flash or a recent focus tap can prevent the burst. HDR has priority when both qualify. You can still choose **Night** yourself.
 
 **Why this shot** appears when you tap the latest photo. It explains the capture choice, the number of usable frames for a burst, relevant processing decisions and the files saved. These notes stay in memory for the latest shot of the session. Luma omits them from shared images.
 
-See [how Luma chooses camera skills](DECISIONS.md) to trace 18 simulated scenes in the offline viewer.
+See [how Luma chooses camera skills](DECISIONS.md) to trace 22 simulated scenes in the offline viewer.
 
 ## AI noise reduction
 
@@ -70,7 +79,7 @@ The on-device model analyzes a 224 × 224 copy and predicts colour and tone adju
 - **On** requests them on every supported capture.
 - **Off** disables HDR bracketing. Auto Night can still request three frames at the same exposure setting.
 
-Keep the phone still through the bracket. Luma takes the normal JPEG first and requests up to two more images around −1.3 and +1.3 EV relative to the selected exposure, within the camera’s limits. Flash disables bracketing. Luma aligns the images, reduces blending around movement, and ignores mismatched frames. If none qualify it processes the first frame alone. The resulting image is a standard sRGB JPEG. RAW merging and Ultra HDR gain maps are outside this release.
+Keep the phone still through the bracket. Luma takes the normal JPEG first. Auto can request up to two more frames with offsets between 0.67 and 2 EV on each side, rounded to the camera’s supported steps and limits. On and fallback captures use approximately ±1.33 EV where possible. Flash disables bracketing. Luma aligns the images, reduces blending around movement, and ignores mismatched frames. If none qualify it processes the first frame alone. The resulting image is a standard sRGB JPEG. RAW merging and Ultra HDR gain maps are outside this release.
 
 **Framing coach** — In Photo and Portrait, hold the phone steady to see a suggestion when there is a clear adjustment to make. The coach uses face position, edge patterns, screen thirds and the level sensor. A gold target suggests a new subject position. Turn off **Framing coach** in settings to hide it. This does not crop or change your image.
 
@@ -119,3 +128,5 @@ Luma uses Kotlin, Jetpack Compose, CameraX, Camera2 interop, bundled ML Kit mode
 9. Enable Auto Night, hold steady in a dim room and wait for the indicator. Check that flash, movement, a focus tap or a detected face suppresses it. Open **Why this shot** and compare its frame count with the status message. Check that the notes are absent from shared files.
 10. Compare face retouch at 0%, 40% and 100% on varied skin tones, head angles, glasses, makeup and groups. Check eyes, brows, hair, skin texture and feature boundaries. Try a scene with no faces and a partly obscured face.
 11. Compare all seven manual filters and Auto on steady scenes. Test the combined preview and Reset. Save an edit of a Pro JPEG with RAW enabled. Verify the original JPEG and DNG, the previous copy, the new copy, review notes and sharing.
+12. With device HDR off, try bright and dark scenes in Photo and keep EV at zero. Check that an exposure tip never moves the slider. Verify manual EV and tap priority, exposure limits, bracketing offsets and restoration of the original exposure after capture.
+13. Compare Auto balance at zero and several strengths on neutral charts, mixed light, deliberate colour casts and high- or low-key scenes. Check centre and corners, skin detail and channel clipping on the actual saved files.
