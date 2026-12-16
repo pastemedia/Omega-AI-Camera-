@@ -129,12 +129,7 @@ private fun developRaw(resolver: ContentResolver, raw: Uri, name: String): Uri {
         sample.getPixels(values, 0, 120, 0, 0, 120, 120)
         sample.recycle()
         val tone = RawTone(values)
-        val row = IntArray(bitmap.width)
-        for (y in 0 until bitmap.height) {
-            bitmap.getPixels(row, 0, row.size, 0, y, row.size, 1)
-            for (i in row.indices) row[i] = tone.render(row[i])
-            bitmap.setPixels(row, 0, row.size, 0, y, row.size, 1)
-        }
+        bitmap.transformBands { pixel, _, _ -> tone.render(pixel) }
         return resolver.publish("${name}_developed") {
             check(bitmap.compress(Bitmap.CompressFormat.JPEG, 96, it))
         }

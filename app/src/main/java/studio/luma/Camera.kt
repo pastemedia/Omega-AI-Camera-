@@ -1,7 +1,7 @@
 @file:Suppress("OPT_IN_USAGE", "DEPRECATION")
 package studio.luma
 
-import android.graphics.Bitmap
+import android.graphics.RectF
 import android.hardware.camera2.CameraCharacteristics as C
 import android.hardware.camera2.CaptureRequest as R
 import android.os.SystemClock
@@ -29,7 +29,20 @@ class Lens(val activity: MainActivity) {
         implementationMode = PreviewView.ImplementationMode.COMPATIBLE
         scaleType = PreviewView.ScaleType.FIT_CENTER
     }
-    private val detector by lazy { FaceDetection.getClient(FaceDetectorOptions.Builder().build()) }
+    private val detector = lazy { FaceDetection.getClient(FaceDetectorOptions.Builder().build()) }
+    private var sampler: PreviewSampler? = null
+    private var bound = emptyArray<UseCase>()
+    private var session = 0
+    private var sampleGeneration = 0
+    private var previousFocus: RectF? = null
+    private var focusAfter = 0L
+    var analysisPaused = false
+        set(value) {
+            if (field == value) return
+            field = value
+            if (value) stopAnalysis()
+        }
+
     private var provider: ProcessCameraProvider? = null
     private var extensions: ExtensionsManager? = null
     private var capture: ImageCapture? = null
@@ -86,6 +99,7 @@ class Lens(val activity: MainActivity) {
         look = value
         enhance = true
         prefs.edit().putInt("style", value.style.ordinal).putFloat("intensity", value.strength).apply()
+        persistCameraSettings()
     }
 
     private fun brackets(): List<Int> {
@@ -121,14 +135,17 @@ class Lens(val activity: MainActivity) {
     private var fastActive = false
     private var motionUntil = 0L
     private var closed = false
-    var face by mutableStateOf<android.graphics.RectF?>(null)
+    var face by mutableStateOf<RectF?>(null)
     private val main = activity.mainExecutor
     fun message(text: String) = Toast.makeText(activity,text,Toast.LENGTH_SHORT).show()
 
     fun open() {
+        if (closed || busy || activity.isDestroyed) return
+        val id = ++session
         error = ""
         val future = ProcessCameraProvider.getInstance(activity)
-        future.addListener({
+        future.addListener(ready@{
+            if (closed || session != id || activity.isDestroyed) return@ready
             runCatching {
                 val p = future.get()
                 provider = p
@@ -136,7 +153,8 @@ class Lens(val activity: MainActivity) {
                 flipAvailable = rear && p.hasCamera(CameraSelector.DEFAULT_FRONT_CAMERA)
                 if (!rear) front = true
                 val ext = ExtensionsManager.getInstanceAsync(activity,p)
-                ext.addListener({
+                ext.addListener(loaded@{
+                    if (closed || session != id || activity.isDestroyed) return@loaded
                     extensions = runCatching { ext.get() }.getOrNull()
                     bind()
                 },main)
@@ -147,14 +165,13 @@ class Lens(val activity: MainActivity) {
     fun bind(target: Mode = mode) {
         val p = provider ?: return
         if (busy || closed || activity.isDestroyed) return
+        session++
+        stopAnalysis()
+        manualUntil = 0L
         mode = target
         camera = null
         capture = null
         error = ""
-        coach.reset()
-        scene = null
-        previous = null
-        face = null
         ev = 0
         flash = false
         iso = 0
@@ -170,6 +187,7 @@ class Lens(val activity: MainActivity) {
         }
         deviceProcessing = false
         rawAvailable = mode == Mode.PRO && runCatching { supportsRaw(p.getCameraInfo(base)) }.getOrDefault(false)
+        restoreRawPreference()
         val ext = extensions
         extensionAvailable = kind != ExtensionMode.NONE && runCatching { ext?.isExtensionAvailable(base,kind) == true }.getOrDefault(false)
         val use = extensionAvailable && when (mode) {
@@ -178,8 +196,8 @@ class Lens(val activity: MainActivity) {
             Mode.PORTRAIT -> nativeBlur
             else -> true
         }
-        fun start(enabled: Boolean) {
-            p.unbindAll()
+        fun start(enabled: Boolean, withAnalysis: Boolean) {
+            releaseBinding()
             val selector = if (enabled) ext!!.getExtensionEnabledCameraSelector(base,kind) else base
             val preview = Preview.Builder().setTargetAspectRatio(AspectRatio.RATIO_4_3).build()
             preview.setSurfaceProvider(view.surfaceProvider)
@@ -189,7 +207,12 @@ class Lens(val activity: MainActivity) {
                     if (rawAvailable && rawEnabled) setOutputFormat(ImageCapture.OUTPUT_FORMAT_RAW_JPEG)
                     else setJpegQuality(98)
                 }.build()
-            val cam = p.bindToLifecycle(activity,selector,preview,image)
+            val inputs = mutableListOf<UseCase>(preview, image)
+            if (withAnalysis) {
+                sampler = PreviewSampler(front).also { inputs.add(it.useCase) }
+            }
+            bound = inputs.toTypedArray()
+            val cam = p.bindToLifecycle(activity,selector,*bound)
             val info = Camera2CameraInfo.from(cam.cameraInfo)
             fastActive = false
             motionUntil = 0L
@@ -208,33 +231,84 @@ class Lens(val activity: MainActivity) {
             camera = cam
             capture = image
         }
-        runCatching { start(use) }.recoverCatching {
+        fun bindStreams(enabled: Boolean) {
+            val allowAnalysis = if (enabled)
+                runCatching { ext?.isImageAnalysisSupported(base,kind) == true }.getOrDefault(false)
+            else !(rawAvailable && rawEnabled)
+            if (allowAnalysis) {
+                try {
+                    start(enabled, true)
+                    return
+                } catch (failure: RuntimeException) {
+                    android.util.Log.w("Luma", "Retrying capture without the analysis stream", failure)
+                }
+            }
+            start(enabled, false)
+        }
+        runCatching { bindStreams(use) }.recoverCatching {
             when {
                 use -> extensionAvailable = false
                 rawAvailable && rawEnabled -> {
                     rawEnabled = false
+                    persistCameraSettings()
                     rawAvailable = false
                     message("RAW unavailable on this lens. Using JPEG.")
                 }
                 else -> throw it
             }
-            start(false)
+            bindStreams(false)
         }.onFailure {
+            releaseBinding()
             android.util.Log.e("Luma","Binding camera",it)
             error = "Unable to start camera"
         }
     }
 
+    private fun releaseBinding() {
+        view.removeCallbacks(applyZoom)
+        zoomPending = false
+        sampler?.release()
+        sampler = null
+        if (bound.isNotEmpty()) provider?.unbind(*bound)
+        bound = emptyArray()
+    }
+
+    private var zoomPending = false
+    private val applyZoom = Runnable {
+        zoomPending = false
+        val cam = camera ?: return@Runnable
+        if (!canCapture() || busy) return@Runnable
+        val target = zoom
+        val ticket = session
+        val change = cam.cameraControl.setZoomRatio(target)
+        change.addListener({
+            if (session == ticket && !closed && zoom == target && runCatching { change.get() }.isFailure)
+                zoom = cam.cameraInfo.zoomState.value?.zoomRatio ?: 1f
+        }, main)
+    }
+
     fun setMagnification(value: Float) {
-        val cam = camera ?: return
-        val z = cam.cameraInfo.zoomState.value ?: return
-        zoom = value.coerceIn(z.minZoomRatio,z.maxZoomRatio)
-        cam.cameraControl.setZoomRatio(zoom)
+        if (closed || busy || !value.isFinite()) return
+        val z = camera?.cameraInfo?.zoomState?.value ?: return
+        val next = value.coerceIn(z.minZoomRatio,z.maxZoomRatio)
+        if (next == zoom) return
+        zoom = next
+        // Accumulate gesture deltas immediately but submit at most once per frame.
+        if (!zoomPending) {
+            zoomPending = true
+            view.postOnAnimation(applyZoom)
+        }
+        sampleGeneration++
+        face = null
+        previousFocus = null
+        nextFace = SystemClock.elapsedRealtime() + 400
     }
 
     fun focus(x: Float,y: Float, manual: Boolean = true) {
         val cam = camera ?: return
+        if (busy || closed || view.width == 0 || view.height == 0) return
         if (manual) {
+            previousFocus = null
             manualUntil = SystemClock.elapsedRealtime()+6000
             face = null
         }
@@ -259,13 +333,52 @@ class Lens(val activity: MainActivity) {
         Camera2CameraControl.from(cam.cameraControl).setCaptureRequestOptions(options.build())
     }
 
+    fun stopAnalysis() {
+        sampleGeneration++
+        sampler?.cancel()
+        face = null
+        previousFocus = null
+        focusAfter = 0L
+        nextFace = 0L
+        scene = null
+        previous = null
+        coach.reset()
+        if (fastActive) {
+            fastActive = false
+            motionUntil = 0L
+            camera?.let { Camera2CameraControl.from(it.cameraControl).clearCaptureRequestOptions() }
+        }
+    }
+
+    private fun canCapture() = !closed && !activity.isDestroyed &&
+        activity.lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)
+
+    private fun live() = canCapture() && !analysisPaused && !busy &&
+        view.previewStreamState.value == PreviewView.StreamState.STREAMING
+
     fun analyse() {
-        val cam = camera ?: return
-        if (busy || view.previewStreamState.value != PreviewView.StreamState.STREAMING) return
-        val full = runCatching { view.bitmap }.getOrNull() ?: return
-        val small = Bitmap.createScaledBitmap(full,72,96,true)
-        val pixels = IntArray(72*96)
-        small.getPixels(pixels,0,72,0,0,72,96)
+        if (camera == null || !live() || view.width == 0 || view.height == 0) return
+        val ticket = sampleGeneration
+        val now = SystemClock.elapsedRealtime()
+        val faces = (mode == Mode.AUTO || mode == Mode.PORTRAIT) &&
+            !detecting && now >= max(manualUntil, nextFace)
+        val stream = sampler
+        if (stream != null) {
+            stream.request(view, faces) { result ->
+                main.execute { acceptSample(ticket, result) }
+            }
+        } else {
+            runCatching { fallbackThumbnail(view, faces) }.getOrNull()?.let { acceptSample(ticket, it) }
+        }
+    }
+
+    private fun acceptSample(ticket: Int, sample: PreviewSample) {
+        val cam = camera
+        if (cam == null || ticket != sampleGeneration || !live()) {
+            sample.bitmap?.recycle()
+            return
+        }
+        val pixels = sample.pixels
         val current = Scene(pixels, previous)
         scene = current
         if (coaching && (mode == Mode.AUTO || mode == Mode.PORTRAIT)) coach.update(pixels, current, face)
@@ -273,7 +386,7 @@ class Lens(val activity: MainActivity) {
         val now = SystemClock.elapsedRealtime()
         // A fixed 30 fps AE range limits long exposures on compatible cameras.
         fastRange?.let { range ->
-            if (scene?.moving == true) motionUntil = now + 1800
+            if (current.moving) motionUntil = now + 1800
             if (fastActive != (now < motionUntil)) {
                 fastActive = now < motionUntil
                 val request = CaptureRequestOptions.Builder()
@@ -281,27 +394,53 @@ class Lens(val activity: MainActivity) {
                 Camera2CameraControl.from(cam.cameraControl).setCaptureRequestOptions(request.build())
             }
         }
-        if (mode in listOf(Mode.AUTO,Mode.PORTRAIT) && !detecting && now >= max(manualUntil,nextFace)) {
-            val frame = Bitmap.createScaledBitmap(full,360,480,true)
-            detecting = true
-            nextFace = now + 1600
-            detector.process(InputImage.fromBitmap(frame,0)).addOnCompleteListener { task ->
-                detecting = false
-                if (!closed && camera === cam && now >= manualUntil && !busy) {
-                    val box = if (task.isSuccessful) task.result.maxByOrNull { it.boundingBox.width() }?.boundingBox else null
-                    face = box?.let { android.graphics.RectF(it.left/360f,it.top/480f,it.right/360f,it.bottom/480f) }
-                    face?.let { focus(it.centerX()*view.width,it.centerY()*view.height,false) }
-                }
-                frame.recycle()
-            }
+        if (detecting || now < max(manualUntil, nextFace)) {
+            sample.bitmap?.recycle()
+            return
         }
-        if (full !== small) full.recycle()
-        small.recycle()
+        if (sample.nv21 == null && sample.bitmap == null) return
+        detecting = true
+        nextFace = now + 1600
+        try {
+            val frame = when {
+                sample.nv21 != null -> InputImage.fromByteArray(sample.nv21, FACE_WIDTH, FACE_HEIGHT,
+                    0, InputImage.IMAGE_FORMAT_NV21)
+                sample.bitmap != null -> InputImage.fromBitmap(sample.bitmap, 0)
+                else -> return
+            }
+            detector.value.process(frame).addOnCompleteListener(main) { task ->
+                detecting = false
+                sample.bitmap?.recycle()
+                if (ticket != sampleGeneration || !live() || now < manualUntil) return@addOnCompleteListener
+                val box = if (task.isSuccessful) task.result.maxByOrNull { it.boundingBox.width() }?.boundingBox else null
+                face = box?.let {
+                    RectF(it.left.toFloat()/FACE_WIDTH, it.top.toFloat()/FACE_HEIGHT,
+                        it.right.toFloat()/FACE_WIDTH, it.bottom.toFloat()/FACE_HEIGHT)
+                        .takeIf { r -> r.intersect(0f,0f,1f,1f) }
+                }
+                val currentFace = face
+                if (currentFace == null) previousFocus = null
+                else if (now >= focusAfter && needsFaceFocus(previousFocus, currentFace)) {
+                    previousFocus = currentFace
+                    focusAfter = now + 3500
+                    focus(currentFace.centerX()*view.width,currentFace.centerY()*view.height,false)
+                }
+            }
+        } catch (e: RuntimeException) {
+            sample.bitmap?.recycle()
+            detecting = false
+            android.util.Log.w("Luma", "Face detection unavailable", e)
+        }
     }
 
     fun shoot(rotation: Int) {
         val image = capture ?: return
-        if (busy || closed) return
+        if (busy || !canCapture()) return
+        if (zoomPending) {
+            view.removeCallbacks(applyZoom)
+            applyZoom.run()
+        }
+        sampleGeneration++
         busy = true
         val selected = mode
         val amount = blur
@@ -334,6 +473,7 @@ class Lens(val activity: MainActivity) {
                 finish(result, "RAW capture failed. Try again in JPEG.")
                 if (result.isFailure && !closed) {
                     rawEnabled = false
+                    persistCameraSettings()
                     bind()
                 }
             }
@@ -373,7 +513,7 @@ class Lens(val activity: MainActivity) {
                 override fun onImageSaved(output: ImageCapture.OutputFileResults) {
                     frames.add(file)
                     when {
-                        frames.size == count || closed -> saveFrames()
+                        frames.size == count || !canCapture() -> saveFrames()
                         bracket.isEmpty() -> captureFrame()
                         control == null -> saveFrames()
                         else -> {
@@ -395,7 +535,7 @@ class Lens(val activity: MainActivity) {
                                 if (pending) {
                                     pending = false
                                     timer.removeCallbacks(timeout)
-                                    if (!closed && runCatching { change.get() }.isSuccess) captureFrame()
+                                    if (canCapture() && runCatching { change.get() }.isSuccess) captureFrame()
                                     else saveFrames()
                                 }
                             }, main)
@@ -413,9 +553,20 @@ class Lens(val activity: MainActivity) {
         captureFrame()
     }
     fun close() {
+        if (closed) return
         closed = true
+        session++
+        stopAnalysis()
+        releaseBinding()
+        capture = null
+        camera = null
         worker.execute { Retouch.release() }
-        detector.close()
-        provider?.unbindAll()
+        if (detector.isInitialized()) detector.value.close()
     }
 }
+
+
+internal fun needsFaceFocus(old: RectF?, current: RectF): Boolean =
+    old == null || abs(current.centerX() - old.centerX()) > .10f ||
+        abs(current.centerY() - old.centerY()) > .10f ||
+        abs(current.width() - old.width()) > old.width() * .30f

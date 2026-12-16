@@ -91,6 +91,10 @@ internal fun refinePortraitDepth(context: Context, photo: Bitmap, mask: Bitmap):
     } catch (failure: Exception) {
         Log.w("Luma", "Depth unavailable, using person segmentation", failure)
         mask
+    } catch (failure: OutOfMemoryError) {
+        // Model buffers are optional. Keep the already-computed person mask.
+        Log.w("Luma", "Insufficient memory for depth, using person segmentation")
+        mask
     } catch (failure: LinkageError) {
         Log.w("Luma", "LiteRT unavailable, using person segmentation", failure)
         mask

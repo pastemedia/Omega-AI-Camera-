@@ -2,7 +2,7 @@ package studio.luma
 
 import kotlin.math.*
 
-enum class Mode(val title: String) { NIGHT("Night"), AUTO("AI Auto"), PORTRAIT("Portrait"), PRO("Pro") }
+enum class Mode(val title: String) { NIGHT("Night"), AUTO("Photo"), PORTRAIT("Portrait"), PRO("Pro") }
 
 fun luminance(c: Int) = ((c shr 16 and 255)*77 + (c shr 8 and 255)*150 + (c and 255)*29) shr 8
 
@@ -46,7 +46,12 @@ class Tone(mean: Int, night: Boolean) {
             abs(detail) < 52 -> .13f
             else -> 0f
         }
-        val shift = curve[y] - y
+        // Tone-map the background using its own blurred luminance. Applying
+        // the original pixel's shift to both layers leaks sharp detail through.
+        val shift = if (alpha >= 1f) (curve[y] - y).toFloat() else {
+            val bg = luminance(background)
+            (curve[y] - y) * alpha + (curve[bg] - bg) * (1f - alpha)
+        }
         var out = 0xff000000.toInt()
         var s = 0
         while (s <= 16) {

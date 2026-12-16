@@ -3,6 +3,7 @@ package studio.luma
 import android.content.*
 import android.graphics.*
 import android.net.Uri
+import android.os.Build
 import android.provider.MediaStore.Images.Media
 import com.google.android.gms.tasks.Tasks
 import com.google.mlkit.vision.common.InputImage
@@ -54,6 +55,10 @@ fun savePhoto(
             decoder.setTargetColorSpace(ColorSpace.get(ColorSpace.Named.SRGB))
         }
         try {
+            // Processing changes the SDR pixels. Reusing their old Ultra HDR
+            // gain map would corrupt highlights on HDR displays. The published
+            // camera original keeps the complete file and metadata.
+            if (Build.VERSION.SDK_INT >= 34 && bitmap.hasGainmap()) bitmap.setGainmap(null)
             val merged = when {
                 bracketed -> fuseHdr(bitmap, extras)
                 mode == Mode.NIGHT -> stackNight(bitmap, extras)
@@ -102,6 +107,8 @@ private fun process(
     context: Context, photo: Bitmap, mode: Mode, blur: Float, useDepth: Boolean,
     look: Look?, device: Boolean, fused: Boolean
 ): Boolean {
+    // A fused image with no look is already finished. Avoid a full-frame copy.
+    if ((device || fused) && look == null) return true
     val w = photo.width
     val h = photo.height
     val mask = if (!device && mode == Mode.PORTRAIT && blur > 0) {
@@ -117,6 +124,10 @@ private fun process(
     }
     // A phone-processed JPEG or a fused bracket already has its own tone mapping.
     val tone = if (device || fused) null else Tone(Scene(pixels).average, mode == Mode.NIGHT)
+    if (tone == null) {
+        if (renderer != null) photo.transformBands { pixel, x, y -> renderer.render(pixel, x, y) }
+        return true
+    }
     val bg = mask?.let {
         val ratio = (max(w,h) / (480f - 404f*blur)).coerceAtLeast(2f)
         // Prefilter in stages to avoid aliasing fine detail.
@@ -156,10 +167,8 @@ private fun process(
             row(bg,y,background)
         }
         for (x in 0 until w) {
-            val processed = if (tone == null) line[x] else {
-                val avg = average4(prev[x],next[x],line[max(0,x-1)],line[min(w-1,x+1)])
-                tone.render(line[x], avg, background[x], (alpha[x] and 255)/255f)
-            }
+            val avg = average4(prev[x],next[x],line[max(0,x-1)],line[min(w-1,x+1)])
+            val processed = tone.render(line[x], avg, background[x], (alpha[x] and 255)/255f)
             output[x] = renderer?.render(processed,x,y) ?: processed
         }
         photo.setPixels(output,0,w,0,y,w,1)

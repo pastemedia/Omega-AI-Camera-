@@ -4,7 +4,8 @@
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" tools:node="remove"/>
     <uses-feature android:name="android.hardware.camera.any" android:required="true"/>
     <uses-feature android:name="android.hardware.camera" android:required="false"/>
-    <application android:label="@string/app_name" android:icon="@drawable/lens" android:allowBackup="false"
+    <application android:label="@string/app_name" android:icon="@drawable/lens" android:allowBackup="false" android:fullBackupContent="false"
+        android:dataExtractionRules="@xml/data_extraction_rules"
         android:theme="@android:style/Theme.Material.NoActionBar">
         <activity android:name=".MainActivity" android:exported="true" android:screenOrientation="portrait"
             android:configChanges="orientation|screenSize|keyboardHidden">

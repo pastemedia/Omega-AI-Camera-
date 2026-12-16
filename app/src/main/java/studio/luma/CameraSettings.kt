@@ -1,0 +1,292 @@
+package studio.luma
+
+import android.content.Context
+import android.content.SharedPreferences
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+
+private val Context.capturePrefs: SharedPreferences
+    get() = getSharedPreferences("capture", Context.MODE_PRIVATE)
+
+class GuidePrefs(context: Context) {
+    private val prefs = context.capturePrefs
+    private var gridState by mutableStateOf(prefs.getBoolean("grid", false))
+    private var levelState by mutableStateOf(prefs.getBoolean("horizon", false))
+    private var histogramState by mutableStateOf(prefs.getBoolean("histogram", false))
+
+    var grid: Boolean
+        get() = gridState
+        set(value) { gridState = value; prefs.edit().putBoolean("grid", value).apply() }
+    var horizon: Boolean
+        get() = levelState
+        set(value) { levelState = value; prefs.edit().putBoolean("horizon", value).apply() }
+    var histogram: Boolean
+        get() = histogramState
+        set(value) { histogramState = value; prefs.edit().putBoolean("histogram", value).apply() }
+}
+
+@Composable
+fun rememberGuidePrefs(): GuidePrefs {
+    val context = LocalContext.current.applicationContext
+    return remember(context) { GuidePrefs(context) }
+}
+
+fun Lens.restoreCameraSettings() {
+    val prefs = activity.capturePrefs
+    softwareHdr = HdrMode.entries.find { it.name == prefs.getString("softwareHdr", null) } ?: HdrMode.AUTO
+    hdr = prefs.getBoolean("hdr", true)
+    deviceNight = prefs.getBoolean("deviceNight", true)
+    nativeBlur = prefs.getBoolean("nativeBlur", false)
+    depthEnabled = prefs.getBoolean("depthEnabled", true)
+    developDng = prefs.getBoolean("developDng", false)
+    enhance = prefs.getBoolean("enhance", true)
+    restoreRawPreference()
+}
+
+// Call after querying the selected lens. Switching to JPEG-only hardware
+// must not erase the photographer's RAW choice for a compatible lens.
+fun Lens.restoreRawPreference() {
+    rawEnabled = rawAvailable && activity.capturePrefs.getBoolean("rawEnabled", false)
+}
+
+fun Lens.persistCameraSettings() {
+    val editor = activity.capturePrefs.edit()
+        .putString("softwareHdr", softwareHdr.name)
+        .putBoolean("hdr", hdr)
+        .putBoolean("deviceNight", deviceNight)
+        .putBoolean("nativeBlur", nativeBlur)
+        .putBoolean("depthEnabled", depthEnabled)
+        .putBoolean("developDng", developDng)
+        .putBoolean("enhance", enhance)
+    if (rawAvailable) editor.putBoolean("rawEnabled", rawEnabled)
+    editor.apply()
+}
+
+private val card = Color(0xff242426)
+private val caption = Color(0xffb3b3b8)
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun CameraSettings(l: Lens, guides: GuidePrefs, dismiss: () -> Unit) {
+    ModalBottomSheet(
+        onDismissRequest = dismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = Color(0xff111113),
+        contentColor = Color.White,
+        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+        dragHandle = {
+            Box(Modifier.padding(top = 10.dp, bottom = 5.dp).size(38.dp, 5.dp)
+                .background(Color(0xff56565b), CircleShape))
+        }
+    ) {
+        Row(Modifier.fillMaxWidth().padding(start = 22.dp, end = 10.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            Text("Camera settings", Modifier.weight(1f).semantics { heading() },
+                fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
+            TextButton(onClick = dismiss) { Text("Done", fontSize = 16.sp, color = gold) }
+        }
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
+            .padding(horizontal = 16.dp).padding(bottom = 20.dp)) {
+            Section("Composition") {
+                Setting("Framing coach", Mark.COACH, l.coaching, change = l::setCoach)
+                InsetLine()
+                Setting("Grid", Mark.GRID, guides.grid) { guides.grid = it }
+                InsetLine()
+                Setting("Level", Mark.LEVEL, guides.horizon) { guides.horizon = it }
+                InsetLine()
+                Setting("Histogram", Mark.HISTOGRAM, guides.histogram) { guides.histogram = it }
+            }
+            Note("The coach suggests framing and tilt adjustments in Photo and Portrait.")
+            ModeSettings(l)
+            Note("Swipe to change modes. Tap to focus, slide vertically for exposure and pinch to zoom. Either volume key takes a photo.")
+            Row(Modifier.fillMaxWidth().padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                AboutButton()
+                Spacer(Modifier.weight(1f))
+                Text("DCIM/Luma", color = caption, fontSize = 13.sp, modifier = Modifier.padding(end = 8.dp))
+            }
+        }
+    }
+}
+
+@Composable
+private fun ModeSettings(l: Lens) {
+    val ready = l.camera != null && !l.busy
+    val exposure = l.camera?.cameraInfo?.exposureState
+    val bracket = l.mode == Mode.AUTO && !l.deviceProcessing && l.enhance &&
+        exposure?.isExposureCompensationSupported == true
+    fun save(rebind: Boolean = false) {
+        l.persistCameraSettings()
+        if (rebind) l.bind()
+    }
+    Section(l.mode.title) {
+        if (l.mode == Mode.PRO) {
+            if (l.rawAvailable) {
+                Setting("Save RAW + JPEG", Mark.RAW, l.rawEnabled, ready) {
+                    l.rawEnabled = it
+                    save(true)
+                }
+                if (l.rawEnabled) {
+                    InsetLine()
+                    Setting("Develop an extra JPEG from DNG", Mark.COPY, l.developDng, ready) {
+                        l.developDng = it
+                        save()
+                    }
+                }
+            } else {
+                Text("JPEG only on this lens", Modifier.padding(16.dp))
+            }
+        } else {
+            Setting(if (l.mode == Mode.AUTO) "Save enhanced copy" else "Apply photo style",
+                Mark.COPY, l.enhance, !l.busy) { l.enhance = it; save() }
+            if (l.extensionAvailable) {
+                InsetLine()
+                when (l.mode) {
+                    Mode.AUTO -> Setting("Device HDR", Mark.HDR, l.hdr, ready) { l.hdr = it; save(true) }
+                    Mode.NIGHT -> Setting("Use device Night mode", Mark.NIGHT, l.deviceNight, ready) {
+                        l.deviceNight = it
+                        save(true)
+                    }
+                    Mode.PORTRAIT -> Setting("Use device portrait", Mark.FACE, l.nativeBlur, ready) {
+                        l.nativeBlur = it
+                        save(true)
+                    }
+                    Mode.PRO -> Unit
+                }
+            }
+            if (l.mode == Mode.PORTRAIT && !l.deviceProcessing) {
+                InsetLine()
+                Setting("Estimate depth with AI", Mark.DEPTH, l.depthEnabled, !l.busy) {
+                    l.depthEnabled = it
+                    save()
+                }
+            }
+            if (bracket) {
+                InsetLine()
+                Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+                    Text("Luma HDR", fontWeight = FontWeight.Medium)
+                    Row(Modifier.fillMaxWidth().padding(top = 8.dp).selectableGroup()
+                        .background(Color(0xff38383b), RoundedCornerShape(12.dp)).padding(3.dp)) {
+                        HdrMode.entries.forEach { option ->
+                            val selected = option == l.softwareHdr
+                            Box(Modifier.weight(1f).heightIn(min = 42.dp).clip(RoundedCornerShape(10.dp))
+                                .background(if (selected) gold else Color.Transparent)
+                                .selectable(selected, ready, Role.RadioButton) {
+                                    l.softwareHdr = option
+                                    save()
+                                }, contentAlignment = Alignment.Center) {
+                                Text(option.title, fontWeight = FontWeight.SemiBold,
+                                    color = if (selected) Color.Black else Color.White)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    Note(when {
+        l.deviceProcessing && l.enhance && l.look.strength > 0f -> "Keep the camera JPEG and a styled copy."
+        l.deviceProcessing -> "Your phone processes the JPEG."
+        l.mode == Mode.NIGHT -> "Hold steady for three shots. Luma keeps the first JPEG and combines aligned frames."
+        l.mode == Mode.PORTRAIT -> "Luma keeps the original. AI depth helps keep nearby objects in focus."
+        l.mode == Mode.PRO && l.rawAvailable -> "RAW saves a DNG beside the JPEG. Switching formats resets manual controls. Development needs a DNG decoder."
+        l.mode == Mode.PRO -> "Select a RAW-compatible camera to save DNG files."
+        bracket -> "Auto combines exposures in steady, high-contrast scenes. On tries every shot. Flash pauses HDR. The original is kept."
+        l.enhance -> "Keep the original JPEG and an enhanced copy."
+        else -> "Save the original JPEG only."
+    })
+}
+
+@Composable
+private fun Section(title: String, content: @Composable ColumnScope.() -> Unit) {
+    Text(title.uppercase(), color = caption, fontSize = 12.sp, fontWeight = FontWeight.Medium,
+        letterSpacing = 1.sp, modifier = Modifier.padding(start = 12.dp, top = 16.dp, bottom = 7.dp)
+            .semantics { heading() })
+    Column(Modifier.fillMaxWidth().background(card, RoundedCornerShape(18.dp)), content = content)
+}
+
+@Composable
+private fun InsetLine() = HorizontalDivider(Modifier.padding(start = 52.dp), 0.5.dp, Color(0xff434346))
+
+@Composable
+private fun Note(note: String) {
+    Text(note, color = caption, fontSize = 13.sp, lineHeight = 18.sp,
+        modifier = Modifier.padding(horizontal = 12.dp).padding(top = 8.dp))
+}
+
+@Composable
+private fun Setting(label: String, mark: Mark, checked: Boolean, enabled: Boolean = true,
+                    change: (Boolean) -> Unit) {
+    val slide by animateFloatAsState(if (checked) 1f else 0f, label = "Switch")
+    Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).alpha(if (enabled) 1f else .45f)
+        .toggleable(checked, enabled, Role.Switch, change)
+        .padding(horizontal = 16.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
+        Symbol(mark)
+        Text(label, Modifier.weight(1f).padding(start = 14.dp, end = 10.dp), fontSize = 16.sp, lineHeight = 21.sp)
+        Box(Modifier.size(49.dp, 29.dp).background(if (checked) gold else Color(0xff515157), CircleShape)) {
+            Box(Modifier.offset { IntOffset((2 + 20 * slide).dp.roundToPx(), 2.dp.roundToPx()) }
+                .size(25.dp).background(Color.White, CircleShape))
+        }
+    }
+}
+
+private enum class Mark { COACH, GRID, LEVEL, HISTOGRAM, COPY, HDR, NIGHT, FACE, DEPTH, RAW }
+
+@Composable
+private fun Symbol(mark: Mark) {
+    Canvas(Modifier.size(22.dp)) {
+        val unit = size.width / 24
+        val pen = Stroke(1.6f * unit)
+        fun point(x: Int, y: Int) = Offset(x * unit, y * unit)
+        fun line(x: Int, y: Int, u: Int, v: Int, width: Float = 1.6f) {
+            drawLine(Color.White, point(x,y), point(u,v), width * unit, StrokeCap.Round)
+        }
+        fun ring(x: Int, y: Int, radius: Int) {
+            drawCircle(Color.White, radius * unit, point(x, y), style = pen)
+        }
+        when (mark) {
+            Mark.COACH -> repeat(4) {
+                rotate(it * 90f) { line(3,8,3,3); line(3,3,8,3); ring(12,12,4) }
+            }
+            Mark.GRID -> for (i in listOf(8,16)) { line(i,2,i,22); line(2,i,22,i) }
+            Mark.LEVEL -> { line(1,12,7,12); ring(12,12,5); line(17,12,23,12); line(11,12,13,12) }
+            Mark.HISTOGRAM -> listOf(14,8,4,11,15).forEachIndexed { i,y -> line(4+i*4,y,4+i*4,20,2.4f) }
+            Mark.COPY -> { ring(12,8,6); ring(8,15,6); ring(16,15,6) }
+            Mark.HDR -> { ring(12,12,9); drawArc(Color.White, 90f, 180f, true, point(3,3),
+                androidx.compose.ui.geometry.Size(18*unit,18*unit)) }
+            Mark.NIGHT -> { drawCircle(Color.White, 9*unit); drawCircle(card, 8*unit, point(16,8)) }
+            Mark.FACE -> { ring(12,7,4); drawArc(Color.White, 180f, 180f, false, point(4,14),
+                androidx.compose.ui.geometry.Size(16*unit,14*unit), style = pen) }
+            Mark.DEPTH -> { ring(12,12,9); ring(12,12,5); drawCircle(Color.White, 1.6f * unit) }
+            Mark.RAW -> { line(3,7,3,20); line(3,20,17,20); line(7,4,21,4); line(7,4,7,16)
+                line(7,16,21,16); line(21,4,21,16); line(8,14,12,10); line(12,10,16,14) }
+        }
+    }
+}

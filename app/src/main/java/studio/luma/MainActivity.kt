@@ -17,21 +17,45 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import kotlinx.coroutines.delay
 
-val gold = Color(0xffffd16d)
-val panel = Color(0xca121318)
+val gold = Color(0xffffcc00)
+val panel = Color(0xc819191c)
 
 class MainActivity: ComponentActivity() {
+    internal var volumeShutter: (() -> Unit)? = null
+    private val shutterKeys = mutableSetOf<Int>()
+
+    override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
+        if (keyCode == KeyEvent.KEYCODE_VOLUME_UP || keyCode == KeyEvent.KEYCODE_VOLUME_DOWN) {
+            if (event.repeatCount > 0 && keyCode in shutterKeys) return true
+            val fire = volumeShutter
+            if (event.repeatCount == 0 && fire != null) {
+                shutterKeys.add(keyCode)
+                fire()
+                return true
+            }
+        }
+        return super.onKeyDown(keyCode, event)
+    }
+
+    override fun onKeyUp(keyCode: Int, event: KeyEvent): Boolean =
+        shutterKeys.remove(keyCode) || super.onKeyUp(keyCode, event)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         setContent {
-            MaterialTheme(colorScheme = darkColorScheme(primary=gold,background=Color.Black)) {
+            MaterialTheme(colorScheme = darkColorScheme(primary=gold,onPrimary=Color.Black,background=Color.Black)) {
                 Surface(Modifier.fillMaxSize(),color=Color.Black,contentColor=Color.White) {
                     PermissionGate()
                 }
@@ -58,23 +82,41 @@ class MainActivity: ComponentActivity() {
             onDispose { lifecycle.removeObserver(observer) }
         }
         if (!granted) {
-            Column(Modifier.safeDrawingPadding().verticalScroll(rememberScrollState()).padding(32.dp),verticalArrangement=Arrangement.Center,
-                horizontalAlignment=Alignment.CenterHorizontally) {
-                Image(androidx.compose.ui.res.painterResource(R.drawable.lens),null,Modifier.size(96.dp))
-                Text("L U M A",style=MaterialTheme.typography.headlineLarge)
-                Text(androidx.compose.ui.res.stringResource(R.string.company), color = gold, textAlign = TextAlign.Center)
-                Text("Allow camera access to take photos. Face detection and portrait processing run on your phone.",
-                    Modifier.padding(vertical=24.dp),textAlign=TextAlign.Center)
-                Button(onClick={
-                    if (attempted && !shouldShowRequestPermissionRationale(permission))
-                        startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,Uri.parse("package:$packageName")))
-                    else request.launch(permission)
-                }) { Text(if (attempted && !shouldShowRequestPermissionRationale(permission)) "Open settings" else "Allow camera") }
-                AboutButton()
+            val openSettings = attempted && !shouldShowRequestPermissionRationale(permission)
+            BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding()) {
+                Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).heightIn(min=maxHeight)
+                    .padding(horizontal=28.dp,vertical=20.dp), verticalArrangement=Arrangement.SpaceBetween,
+                    horizontalAlignment=Alignment.CenterHorizontally) {
+                    Spacer(Modifier.height(2.dp))
+                    Column(Modifier.widthIn(max=360.dp), horizontalAlignment=Alignment.CenterHorizontally) {
+                        Box(Modifier.size(172.dp).background(Brush.radialGradient(
+                            listOf(Color(0x35ffcc00),Color.Transparent))),contentAlignment=Alignment.Center) {
+                            Image(androidx.compose.ui.res.painterResource(R.drawable.lens),null,
+                                Modifier.size(104.dp).clip(RoundedCornerShape(26.dp)))
+                        }
+                        Text("Luma",fontSize=40.sp,fontWeight=FontWeight.Bold,letterSpacing=(-1).sp)
+                        Text(androidx.compose.ui.res.stringResource(R.string.company),
+                            color = gold, fontSize=14.sp, textAlign = TextAlign.Center)
+                        Text("Allow camera access to take photos. Face detection and photo processing run on your phone.",
+                            Modifier.padding(top=24.dp,bottom=32.dp),color=Color(0xffc5c5c9),
+                            fontSize=16.sp,lineHeight=23.sp,textAlign=TextAlign.Center)
+                    }
+                    Column(Modifier.widthIn(max=420.dp),horizontalAlignment=Alignment.CenterHorizontally) {
+                        Button(onClick={
+                            if (openSettings)
+                                startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,Uri.parse("package:$packageName")))
+                            else request.launch(permission)
+                        }, modifier=Modifier.fillMaxWidth().heightIn(min=54.dp)) {
+                            Text(if (openSettings) "Open settings" else "Allow camera",fontSize=17.sp,fontWeight=FontWeight.SemiBold)
+                        }
+                        Spacer(Modifier.height(8.dp))
+                        AboutButton()
+                    }
+                }
             }
             return
         }
-        val lens = remember { Lens(this) }
+        val lens = remember { Lens(this).apply { restoreCameraSettings() } }
         var rotation by remember { mutableIntStateOf(android.view.Surface.ROTATION_0) }
         var level by remember { mutableFloatStateOf(0f) }
         DisposableEffect(lens) {
@@ -99,6 +141,6 @@ class MainActivity: ComponentActivity() {
                 while (true) { delay(600); lens.analyse() }
             }
         }
-        CameraScreen(lens,level) { lens.shoot(rotation) }
+        CameraScreen(lens,level,active,shoot = { lens.shoot(rotation) })
     }
 }

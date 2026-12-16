@@ -5,19 +5,7 @@ import android.graphics.ColorSpace
 import android.graphics.ImageDecoder
 import java.io.File
 import kotlin.math.abs
-import kotlin.math.max
 import kotlin.math.min
-
-private fun hdrPatches(image: Bitmap): List<NightPatch> {
-    val side = NightPatch.SIDE
-    val rgb = IntArray(side * side)
-    return List(16) { i ->
-        val x = (image.width - side) * (2 * (i % 4) + 1) / 8
-        val y = (image.height - side) * (2 * (i / 4) + 1) / 8
-        image.getPixels(rgb, 0, side, x, y, side, side)
-        NightPatch(rgb)
-    }
-}
 
 // Process one bracket at a time against the untouched primary alignment data.
 // The caller keeps the original JPEG. Only the mutable working copy is modified.
@@ -28,9 +16,8 @@ internal fun fuseHdr(
     val w = photo.width
     val h = photo.height
     if (extras.isEmpty() || min(w, h) < NightPatch.SIDE || !photo.isMutable) return 0
-    val reference = hdrPatches(photo)
-    val base = IntArray(w)
-    val input = IntArray(w)
+    val reference = framePatches(photo)
+    val bands = FrameBands(photo)
     val used = mutableSetOf<Boolean>()
     for (file in extras.take(2)) {
         val bitmap = try {
@@ -48,28 +35,12 @@ internal fun fuseHdr(
             break
         }
         try {
-            val sample = hdrPatches(bitmap)
+            val sample = framePatches(bitmap)
             val exposure = hdrExposure(reference, sample) ?: continue
             if (exposure.darkExtra in used) continue
-            val (dx, dy) = exposure.align(reference, sample) ?: continue
-            val start = max(0, -dx)
-            val count = w - abs(dx)
-            val top = max(0, -dy)
-            val end = min(h, h - dy)
-            var changed = false
-            for (y in top until end) {
-                photo.getPixels(base, 0, count, start, y, count, 1)
-                bitmap.getPixels(input, 0, count, start + dx, y + dy, count, 1)
-                val vertical = min(y - top, end - 1 - y)
-                for (i in 0 until count) {
-                    val edge = min(vertical, min(i, count - 1 - i))
-                    val result = exposure.blend(base[i], input[i], edge)
-                    if (result != base[i]) changed = true
-                    base[i] = result
-                }
-                photo.setPixels(base, 0, count, start, y, count, 1)
-            }
-            if (changed) used.add(exposure.darkExtra)
+            val shift = exposure.align(reference, sample) ?: continue
+            if (bands.blend(bitmap, shift) { base, input, edge -> exposure.blend(base, input, edge) })
+                used.add(exposure.darkExtra)
         } catch (_: OutOfMemoryError) {
             break
         } finally {
