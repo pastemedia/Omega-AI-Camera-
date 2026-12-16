@@ -41,6 +41,11 @@ internal fun estimateShift(base: List<NightPatch>, extra: List<NightPatch>): Shi
         (NightPatch.MARGIN + y * 4 + x % 4) * NightPatch.SIDE +
             NightPatch.MARGIN + x * 4 + y % 4
     }
+    // Keep coarse scores to distinguish a real displacement from chance
+    // fits in dark noise, repeated patterns or two unrelated low-contrast frames.
+    val radius = NightPatch.MARGIN / NightPatch.SCALE
+    val diameter = 2 * radius + 1
+    val scores = IntArray(diameter * diameter)
     fun cost(dx: Int, dy: Int, coarse: Boolean): Int {
         val side = if (coarse) NightPatch.SMALL else NightPatch.SIDE
         val grid = if (coarse) coarseGrid else fineGrid
@@ -59,6 +64,7 @@ internal fun estimateShift(base: List<NightPatch>, extra: List<NightPatch>): Shi
         var lowest = Int.MAX_VALUE
         for (dy in ys) for (dx in xs) {
             val score = cost(dx, dy, coarse)
+            if (coarse) scores[(dy + radius) * diameter + dx + radius] = score
             if (score < lowest || (score == lowest && dx * dx + dy * dy < best.dx * best.dx + best.dy * best.dy)) {
                 best = Shift(dx, dy)
                 lowest = score
@@ -67,15 +73,55 @@ internal fun estimateShift(base: List<NightPatch>, extra: List<NightPatch>): Shi
         return best
     }
 
-    val radius = NightPatch.MARGIN / NightPatch.SCALE
     val rough = best(-radius..radius, -radius..radius, true)
+    val typical = scores.average()
+    val minimum = scores.min()
+    // Coarse offsets one cell apart can be the same motion, rounded in
+    // different directions. A distant near-tie suggests repeated texture.
+    val ambiguity = (typical - minimum) * .025
+    for (i in scores.indices) {
+        if (scores[i] - minimum >= ambiguity) continue
+        if (abs(i % diameter - radius - rough.dx) > 1 || abs(i / diameter - radius - rough.dy) > 1)
+            return null
+    }
     fun around(d: Int) = max(-radius, d - 1) * NightPatch.SCALE..min(radius, d + 1) * NightPatch.SCALE
     val fine = best(around(rough.dx), around(rough.dy), false)
-    val aligned = cost(fine.dx, fine.dy, false)
-    if (aligned > 15 * samples) return null
-    // Prefer no shift when noise in a featureless region makes a move look
-    // marginally better. Large exposure or scene changes fail the above gate.
-    return if (cost(0, 0, false) <= aligned + samples / 4) Shift(0, 0) else fine
+    // Recheck the final neighbourhood on a denser grid. At high ISO the
+    // sparse search can favour a one-pixel error purely by chance.
+    fun dense(dx: Int, dy: Int): Int {
+        val offset = dy * NightPatch.SIDE + dx
+        var sum = 0
+        for (k in base.indices) {
+            val a = base[k].fine
+            val b = extra[k].fine
+            for (y in NightPatch.MARGIN until NightPatch.SIDE - NightPatch.MARGIN) {
+                val start = y * NightPatch.SIDE + NightPatch.MARGIN
+                for (i in start until start + 64) sum += min(abs(a[i] - b[i + offset]), 32)
+            }
+        }
+        return sum
+    }
+    fun adjacent(d: Int) = max(-NightPatch.MARGIN, d - 1)..min(NightPatch.MARGIN, d + 1)
+    var result = fine
+    var aligned = dense(fine.dx, fine.dy)
+    if (aligned > 4 * 16 * samples) {
+        for (dy in adjacent(fine.dy)) for (dx in adjacent(fine.dx)) {
+            if (dx == fine.dx && dy == fine.dy) continue
+            val score = dense(dx, dy)
+            if (score < aligned) {
+                aligned = score
+                result = Shift(dx, dy)
+            }
+        }
+    }
+    if (aligned > 15 * 16 * samples) return null
+    // Require the match to improve on typical candidate offsets by 14%
+    // on at least one scale. Constant exposures need no spatial correction.
+    if (minimum >= typical * .86 && aligned >= typical * 16 * .86) {
+        return if (scores.all { it == minimum } && aligned == minimum * 16) Shift(0, 0) else null
+    }
+    if (result.dx == 0 && result.dy == 0) return result
+    return if (dense(0, 0) <= aligned + samples * 4) Shift(0, 0) else result
 }
 
 // Strong changes keep the reference pixel. Taper weights for intermediate

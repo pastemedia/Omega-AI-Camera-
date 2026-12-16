@@ -12,6 +12,21 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
 class CameraSettingsTest {
+    @Test fun noiseReductionIsOnlyAvailableForSoftwareCopies() {
+        for (mode in Mode.entries) {
+            assertFalse(softwareCopy(mode, deviceProcessing = true, enhance = true))
+            assertFalse(softwareCopy(mode, deviceProcessing = true, enhance = false))
+        }
+        assertFalse(softwareCopy(Mode.PRO, false, true))
+        assertFalse(softwareCopy(Mode.PRO, false, false))
+        assertFalse(softwareCopy(Mode.AUTO, false, false))
+        assertTrue(softwareCopy(Mode.AUTO, false, true))
+        for (mode in listOf(Mode.NIGHT, Mode.PORTRAIT)) {
+            assertTrue(softwareCopy(mode, false, true))
+            assertTrue(softwareCopy(mode, false, false))
+        }
+    }
+
     @Test fun framingGuidesPersistIndependently() {
         val context = RuntimeEnvironment.getApplication()
         val guides = GuidePrefs(context)

@@ -19,28 +19,28 @@ class ImagingTest {
     @Test fun neutralGreysStayNeutral() {
         for(i in 0..255) {
             val c=i*0x10101
-            val value=Tone(75,false).render(c,c,0,1f)
+            val value=Tone(75,false).render(c,0,1f)
             assertEquals(value and 255,value shr 8 and 255)
             assertEquals(value and 255,value shr 16 and 255)
         }
     }
     @Test fun personMask() {
         val t=Tone(118,false)
-        assertEquals(0xffe07011.toInt(),t.render(0xe07011,0xe07011,0x123456,1f))
-        assertEquals(0xff123456.toInt(),t.render(0xe07011,0xe07011,0x123456,0f))
+        assertEquals(0xffe07011.toInt(),t.render(0xe07011,0x123456,1f))
+        assertEquals(0xff123456.toInt(),t.render(0xe07011,0x123456,0f))
     }
     @Test fun maskedBackgroundDoesNotRevealOriginalTexture() {
         val tone = Tone(65, false)
         val bg = 0xff474747.toInt()
-        val target = tone.render(bg, bg, bg, 1f)
+        val target = tone.render(bg, bg, 1f)
         for (i in 0..255) {
             val original = i * 0x10101
-            assertEquals(target, tone.render(original, original, bg, 0f))
+            assertEquals(target, tone.render(original, bg, 0f))
         }
     }
     @Test fun averageChannels() {
         assertEquals(0xffabcdef.toInt(),average4(-5517841,-5517841,-5517841,-5517841))
-        assertEquals(0x7f007f,average4(0xff0000,0xff0000,255,255))
+        assertEquals(0x800080,average4(0xff0000,0xff0000,255,255))
     }
     @Test fun sceneAdvice() {
         val dark=IntArray(100)

@@ -8,3 +8,6 @@ local.properties
 scratch/
 shared/
 *.apk
+
+__pycache__/
+*.py[cod]

@@ -66,6 +66,7 @@ fun Lens.restoreCameraSettings() {
     deviceNight = prefs.getBoolean("deviceNight", true)
     nativeBlur = prefs.getBoolean("nativeBlur", false)
     depthEnabled = prefs.getBoolean("depthEnabled", true)
+    denoiseEnabled = prefs.getBoolean("denoiseEnabled", true)
     developDng = prefs.getBoolean("developDng", false)
     enhance = prefs.getBoolean("enhance", true)
     restoreRawPreference()
@@ -84,6 +85,7 @@ fun Lens.persistCameraSettings() {
         .putBoolean("deviceNight", deviceNight)
         .putBoolean("nativeBlur", nativeBlur)
         .putBoolean("depthEnabled", depthEnabled)
+        .putBoolean("denoiseEnabled", denoiseEnabled)
         .putBoolean("developDng", developDng)
         .putBoolean("enhance", enhance)
     if (rawAvailable) editor.putBoolean("rawEnabled", rawEnabled)
@@ -181,6 +183,13 @@ private fun ModeSettings(l: Lens) {
                     Mode.PRO -> Unit
                 }
             }
+            if (l.softwareCopyAvailable) {
+                InsetLine()
+                Setting("AI noise reduction", Mark.DENOISE, l.denoiseEnabled, !l.busy) {
+                    l.denoiseEnabled = it
+                    save()
+                }
+            }
             if (l.mode == Mode.PORTRAIT && !l.deviceProcessing) {
                 InsetLine()
                 Setting("Estimate depth with AI", Mark.DEPTH, l.depthEnabled, !l.busy) {
@@ -210,6 +219,10 @@ private fun ModeSettings(l: Lens) {
                 }
             }
         }
+    }
+    if (l.softwareCopyAvailable && l.denoiseEnabled) {
+        Note(if (bracket) "Reduces grain on the processed copy. Luma skips this step when it combines HDR exposures."
+            else "Reduces grain on the processed copy and keeps the original intact.")
     }
     Note(when {
         l.deviceProcessing && l.enhance && l.look.strength > 0f -> "Keep the camera JPEG and a styled copy."
@@ -257,7 +270,7 @@ private fun Setting(label: String, mark: Mark, checked: Boolean, enabled: Boolea
     }
 }
 
-private enum class Mark { COACH, GRID, LEVEL, HISTOGRAM, COPY, HDR, NIGHT, FACE, DEPTH, RAW }
+private enum class Mark { COACH, GRID, LEVEL, HISTOGRAM, COPY, HDR, NIGHT, FACE, DEPTH, DENOISE, RAW }
 
 @Composable
 private fun Symbol(mark: Mark) {
@@ -284,6 +297,11 @@ private fun Symbol(mark: Mark) {
             Mark.NIGHT -> { drawCircle(Color.White, 9*unit); drawCircle(card, 8*unit, point(16,8)) }
             Mark.FACE -> { ring(12,7,4); drawArc(Color.White, 180f, 180f, false, point(4,14),
                 androidx.compose.ui.geometry.Size(16*unit,14*unit), style = pen) }
+            Mark.DENOISE -> {
+                for (y in listOf(5,12,19)) drawCircle(Color.White, unit, point(3,y))
+                for (y in listOf(8,16)) drawCircle(Color.White, unit, point(7,y))
+                line(10,12,21,12); line(15,6,15,18); ring(15,12,3)
+            }
             Mark.DEPTH -> { ring(12,12,9); ring(12,12,5); drawCircle(Color.White, 1.6f * unit) }
             Mark.RAW -> { line(3,7,3,20); line(3,20,17,20); line(7,4,21,4); line(7,4,7,16)
                 line(7,16,21,16); line(21,4,21,16); line(8,14,12,10); line(12,10,16,14) }

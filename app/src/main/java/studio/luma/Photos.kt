@@ -37,7 +37,8 @@ internal fun ContentResolver.publish(name: String, write: (OutputStream) -> Unit
 
 fun savePhoto(
     context: Context, file: File, mode: Mode, blur: Float, enhance: Boolean,
-    extras: List<File>, useDepth: Boolean, look: Look?, device: Boolean, bracketed: Boolean
+    extras: List<File>, useDepth: Boolean, look: Look?, device: Boolean, bracketed: Boolean,
+    denoise: Boolean = true
 ): Shot {
     val resolver = context.contentResolver
     val name = "Luma_${System.currentTimeMillis()}"
@@ -64,7 +65,7 @@ fun savePhoto(
                 mode == Mode.NIGHT -> stackNight(bitmap, extras)
                 else -> 0
             }
-            if (!process(context, bitmap, mode, blur, useDepth, look, device, merged > 0 && bracketed))
+            if (!processPhoto(context, bitmap, mode, blur, useDepth, look, device, merged > 0 && bracketed, denoise))
                 return Shot(original, original, "No person detected · Original saved")
             val result = resolver.publish(name) { check(bitmap.compress(Bitmap.CompressFormat.JPEG, 96, it)) }
             val status = when {
@@ -103,9 +104,9 @@ private fun subject(photo: Bitmap): Bitmap? {
 }
 
 // Work one row at a time so full camera frames do not require several full-size copies.
-private fun process(
+internal fun processPhoto(
     context: Context, photo: Bitmap, mode: Mode, blur: Float, useDepth: Boolean,
-    look: Look?, device: Boolean, fused: Boolean
+    look: Look?, device: Boolean, fused: Boolean, denoise: Boolean
 ): Boolean {
     // A fused image with no look is already finished. Avoid a full-frame copy.
     if ((device || fused) && look == null) return true
@@ -128,6 +129,9 @@ private fun process(
         if (renderer != null) photo.transformBands { pixel, x, y -> renderer.render(pixel, x, y) }
         return true
     }
+    // Measure the remaining noise after Night stacking. Vendor images and
+    // successfully fused HDR brackets returned above have their own processing.
+    val filter = if (denoise && mode != Mode.PRO) NoiseReduction.prepare(context, photo) else null
     val bg = mask?.let {
         val ratio = (max(w,h) / (480f - 404f*blur)).coerceAtLeast(2f)
         // Prefilter in stages to avoid aliasing fine detail.
@@ -167,8 +171,9 @@ private fun process(
             row(bg,y,background)
         }
         for (x in 0 until w) {
-            val avg = average4(prev[x],next[x],line[max(0,x-1)],line[min(w-1,x+1)])
-            val processed = tone.render(line[x], avg, background[x], (alpha[x] and 255)/255f)
+            val rgb = filter?.restore(line[x], prev[x], next[x], line[max(0,x-1)], line[min(w-1,x+1)])
+                ?: line[x]
+            val processed = tone.render(rgb, background[x], (alpha[x] and 255)/255f)
             output[x] = renderer?.render(processed,x,y) ?: processed
         }
         photo.setPixels(output,0,w,0,y,w,1)

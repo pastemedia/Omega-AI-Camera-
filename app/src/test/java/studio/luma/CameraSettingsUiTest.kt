@@ -19,6 +19,44 @@ import org.robolectric.annotation.GraphicsMode
 class CameraSettingsUiTest {
     @get:Rule val compose = createAndroidComposeRule<MainActivity>()
 
+    @Test fun noiseReductionPersistsAcrossModesAndCameraSessions() {
+        with(compose) {
+            val lens = runOnUiThread { Lens(activity).apply { restoreCameraSettings() } }
+            try {
+                runOnUiThread {
+                    activity.setContent {
+                        MaterialTheme {
+                            CameraSettings(lens, rememberGuidePrefs()) {}
+                        }
+                    }
+                }
+                fun noise() = onNodeWithText("AI noise reduction")
+                noise().performScrollTo().assertIsOn().performClick()
+                noise().assertIsOff()
+                onNodeWithText("Save enhanced copy").performScrollTo().performClick()
+                noise().assertDoesNotExist()
+                runOnIdle { lens.mode = Mode.NIGHT }
+                noise().performScrollTo().assertIsOff()
+                runOnIdle { lens.mode = Mode.PORTRAIT; lens.busy = true }
+                noise().assertIsNotEnabled()
+                runOnIdle { lens.busy = false; lens.mode = Mode.PRO }
+                noise().assertDoesNotExist()
+                runOnIdle {
+                    val restored = Lens(activity)
+                    try {
+                        restored.restoreCameraSettings()
+                        assertFalse(restored.denoiseEnabled)
+                        assertFalse(restored.enhance)
+                    } finally {
+                        restored.close()
+                    }
+                }
+            } finally {
+                runOnUiThread { lens.close() }
+            }
+        }
+    }
+
     @Test fun togglesPersistAndAboutRemainsReachableWithoutCameraAccess() {
         with(compose) {
             var dismissed = false

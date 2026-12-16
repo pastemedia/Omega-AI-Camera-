@@ -1,4 +1,4 @@
-# Luma AI Camera 3.1
+# Luma AI Camera 3.2
 
 | Credit | Details |
 | --- | --- |
@@ -10,9 +10,19 @@ Luma is a still camera for Android 10 or newer. Open **About Luma** on the permi
 
 ## Install
 
-Open `Luma-3.1-debug.apk` on the phone and select **Install** or **Update**. If Android asks, allow installs from that file manager temporarily and disable the permission afterwards. This is a debug build for evaluation. Developers can also use `adb install -r Luma-3.1-debug.apk`. The package name is `studio.luma.camera`. Locally rebuilt APKs may use a different signing key.
+Open `Luma-3.2-debug.apk` on the phone and select **Install** or **Update**. If Android asks, allow installs from that file manager temporarily and disable the permission afterwards. This is a debug build for evaluation. Developers can also use `adb install -r Luma-3.2-debug.apk`. The package name is `studio.luma.camera`. Locally rebuilt APKs may use a different signing key.
 
-## New in version 3.1
+## New in version 3.2
+
+**AI noise reduction** runs offline on enhanced Photo, Night and Portrait copies processed by Luma. The new model samples small regions at the working resolution, estimates remaining grain and smooths noisy pixels while protecting edges. In Night mode it acts after frame stacking. The algorithm can bypass scenes with low estimated noise or coherent fine textures. The original JPEG is always preserved.
+
+To compare results, tap the settings sliders and switch **AI noise reduction** off or on. It starts on and remembers your choice. If the setting is hidden, select Photo, enable **Save enhanced copy** and turn off **Device HDR** if shown. Choose **Off** under Luma HDR to test a single exposure. Manufacturer modes, successfully merged HDR exposures and Pro captures skip this filter. When the filter is off, Luma still applies any selected tone, portrait and style processing.
+
+**Auto HDR and Night** now account for brightness changes and local motion. When combining frames, Luma checks for ambiguous alignment and can discard extra exposures instead of risking double edges.
+
+See [training data, evaluation, limitations and reproduction steps](training/README.md). The new denoiser is separate from the unchanged depth and style models. No personal photos were used for training.
+
+## Camera controls
 
 The viewfinder has a fixed shutter, a centered mode strip and a row of zoom stops based on the lens range. The automatic camera mode is now called **Photo**. Read the [UI and performance audit](AUDIT.md) for implementation details and remaining device checks.
 
@@ -79,3 +89,4 @@ Luma uses Kotlin, Jetpack Compose, CameraX, Camera2 interop, bundled ML Kit mode
 5. Compare with the stock camera and an iPhone under matched framing and lighting. Include mixed light, backlit faces across skin tones, motion and dim scenes. Evaluate highlights, noise, colour, fine detail, blur boundaries and shutter delay. Record the phone, OS, lens, mode and output sizes.
 6. In Photo, try a backlit static subject, then a moving one. Check Auto, On and Off, EV restoration, exposure-limit behaviour, style strength and flash. Confirm that camera JPEGs remain unchanged. Check all six styles on faces under different light and record processing time, memory usage and capture delay.
 7. Verify volume buttons, cancellation during the countdown and return from the background. Check pinch, tap and exposure gestures on front and rear cameras. Check the face box and histogram in vendor and RAW modes.
+8. Compare AI noise reduction on and off in the same static scene, using matching exposure, zoom and style. Inspect hair, fabric, foliage, fine print and flat shadows at 100% on the saved files. Test moving faces, indoor light flicker and burst alignment on textures with repeating patterns.

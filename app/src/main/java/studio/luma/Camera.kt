@@ -20,6 +20,9 @@ import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import kotlin.math.*
 
+internal fun softwareCopy(mode: Mode, deviceProcessing: Boolean, enhance: Boolean) =
+    !deviceProcessing && mode != Mode.PRO && (mode != Mode.AUTO || enhance)
+
 private val worker = Executors.newSingleThreadExecutor()
 val wbNames = mapOf(1 to "Auto", 2 to "Tungsten", 3 to "Fluorescent", 5 to "Daylight", 6 to "Cloudy", 8 to "Shade")
 
@@ -57,6 +60,8 @@ class Lens(val activity: MainActivity) {
         private set
     var deviceNight by mutableStateOf(true)
     var depthEnabled by mutableStateOf(true)
+    var denoiseEnabled by mutableStateOf(true)
+    val softwareCopyAvailable get() = softwareCopy(mode, deviceProcessing, enhance)
     var rawAvailable by mutableStateOf(false)
         private set
     var rawEnabled by mutableStateOf(false)
@@ -447,11 +452,9 @@ class Lens(val activity: MainActivity) {
         val useDepth = depthEnabled
         val useDevice = deviceProcessing
         val chosen = if (enhance && selected != Mode.PRO && look.strength > 0f) look else null
-        val process = chosen != null || (!useDevice && when (selected) {
-            Mode.AUTO -> enhance
-            Mode.NIGHT, Mode.PORTRAIT -> true
-            Mode.PRO -> false
-        })
+        val useSoftware = softwareCopyAvailable
+        val process = chosen != null || useSoftware
+        val useDenoise = useSoftware && denoiseEnabled
         image.targetRotation = rotation
         val flashMode = if (flash) ImageCapture.FLASH_MODE_ON else ImageCapture.FLASH_MODE_OFF
         if (image.flashMode != flashMode) image.flashMode = flashMode
@@ -492,7 +495,7 @@ class Lens(val activity: MainActivity) {
             worker.execute {
                 val result = runCatching {
                     savePhoto(context, frames.first(), selected, amount, process, frames.drop(1), useDepth,
-                        chosen, useDevice, bracket.isNotEmpty())
+                        chosen, useDevice, bracket.isNotEmpty(), denoise = useDenoise)
                 }
                 frames.forEach { it.delete() }
                 main.execute { finish(result, "Could not save photo. Check storage.") }
