@@ -1,0 +1,11 @@
+AdaptivePhotoNet • Adaptive Retouch 6M
+Source: https://github.com/phiiggfdg/adaptive-retouch-6m-onnx/tree/3caa0885d3efff5632bb0d70b15d38df25a9bcc6
+Upstream repository license: Apache 2.0
+Bundled unchanged from adapter_photo_model.zip: adaptive_photo_mobile_int8_qdq.onnx, model_meta.json and recipe_schema.json
+Model SHA-256: ebfd37c2e672e06782be31b80f4eec73f3a4772bcae5d435c208cb297d82a95d
+
+Luma runs the model offline and uses its own rendering code. Luma does not bundle training photos. The repository describes additional terms for the original Unsplash images. Review those terms before commercial use.
+
+ONNX Runtime 1.23.2 • Microsoft
+Source: https://github.com/microsoft/onnxruntime/tree/v1.23.2
+See ORT-ThirdPartyNotices.txt in the app assets for third-party notices.

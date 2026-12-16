@@ -1,0 +1,71 @@
+# Luma AI Camera 3.0
+
+| Credit | Details |
+| --- | --- |
+| Author | SB Luwang |
+| Company | Omega Offset Printers |
+| Website | [omegaoffsetprinters.in](https://omegaoffsetprinters.in) |
+
+Luma is a still camera for Android 10 or newer. Open **About Luma** on the permission screen or in **Camera settings** to see the credits. Tapping the website opens your browser. Photos stay on the device unless you share them. Luma requires no account, has no internet permission and adds no watermark.
+
+## Install
+
+Open `Luma-3.0-debug.apk` on the phone and select **Install** or **Update**. If Android asks, allow installs from that file manager temporarily and disable the permission afterwards. This is a debug build for evaluation. Developers can also use `adb install -r Luma-3.0-debug.apk`. The package name is `studio.luma.camera`. Locally rebuilt APKs may use a different signing key.
+
+## New in version 3.0
+
+**Photographic styles** — In AI Auto, Night or Portrait, tap **Natural** above the viewfinder. Compare Natural, Vivid, Cinema, Portrait, Film and Moody on a single preview frame. Move the strength slider, then tap **Use** to apply the selection to future processed copies. Zero disables style grading. Luma remembers the selection and strength. Previews approximate the final look because the scene and the camera’s processing can change at capture. Pro mode leaves the camera JPEG and DNG alone.
+
+The on-device model analyzes a 224 × 224 copy and predicts colour and tone adjustments. Luma applies these at the processed photo’s resolution. Its renderer softens changes on skin-like colours and limits clipping. Low-RAM devices and phones where the model cannot run use adjustments derived from pixel statistics. No photos are sent to a server.
+
+**Luma HDR** — AI Auto uses the manufacturer’s HDR extension where available. To try Luma’s own exposure fusion, switch off **Device HDR** in settings and keep **Save enhanced copy** on. On cameras that support exposure compensation you’ll see three options.
+
+- **Auto** requests additional exposures for steady, high-contrast scenes.
+- **On** requests them on every supported capture.
+- **Off** takes just the base exposure.
+
+Keep the phone still through the bracket. Luma takes the normal JPEG first and requests up to two more images around −1.3 and +1.3 EV relative to the selected exposure, within the camera’s limits. Flash disables bracketing. Luma aligns the images, reduces blending around movement, and ignores mismatched frames. If none qualify it processes the first frame alone. The resulting image is a standard sRGB JPEG. RAW merging and Ultra HDR gain maps are outside this release.
+
+**Framing coach** — In AI Auto and Portrait, hold the phone steady to see a suggestion when there is a clear adjustment to make. The coach uses face position, edge patterns, screen thirds and the level sensor. A gold target suggests a new subject position. Turn off **Framing coach** in settings to hide it. This does not crop or change your image.
+
+## Take a photo
+
+Tap **Allow camera**, then swipe across the preview or tap a mode label. Tap a subject to focus and adjust exposure where supported. Face metering in AI Auto and Portrait pauses for six seconds after a tap. Tap the white shutter to capture.
+
+- **AI Auto** prefers device HDR where available. Turn off HDR in settings for single-frame enhancement or flash. Standard Auto requests a fixed 30 fps exposure range during movement on compatible cameras. The hardware may override this request.
+- **Night** prefers the phone’s Night extension. To try Luma’s three-frame processing, turn off **Use device Night mode** if available. Hold steady through all three shots. Luma aligns up to two additional JPEGs to the first, rejects large differences and reduces blending on moving subjects. It keeps the first JPEG and saves a processed copy. If no other frame aligns, Luma processes one exposure. The on-screen message reports how many frames were used.
+- **Portrait** uses an on-device person mask. Set the blur slider before shooting. **Estimate depth with AI** uses MiDaS to reduce blur near the subject’s estimated depth. Low-memory phones or unavailable inference fall back to the person mask. Fine hair and object boundaries may show artifacts. If no person is detected, Luma keeps the original. Select **Use device portrait** for the manufacturer’s processing where supported.
+- **Pro** exposes controls supported by the selected camera. Changing ISO or Time switches both to manual, initializing the other at ISO 100 or 1/100 s within the available ranges. Focus is in diopters, with zero representing infinity. WB selects camera presets. Reset restores automatic control. Tap-to-focus and EV depend on automatic focus and exposure.
+- **Pro RAW** is optional. Select Pro and open the settings gear. Enable **Save RAW + JPEG** on a compatible lens before adjusting manual controls. Changing the format resets those controls. Enable **Develop an extra JPEG from DNG** for a third file where the platform can decode the DNG within memory limits. Luma adjusts shadows and highlights on the decoded image. DNG decoding and the use of embedded previews depend on the phone. Development does not overwrite the original files.
+
+Use the zoom buttons or switch between front and rear cameras. Android chooses physical lenses or digital cropping. A zoom ratio does not guarantee optical zoom. The interface stays upright in portrait. Capture orientation follows the phone. The grid, level and histogram are in settings. Histogram and motion hints sample the preview. Video recording is outside this release.
+
+## Review and share
+
+Tap the lower-left thumbnail for the latest shot in this session. Compare versions, share the displayed photo, or use **Share DNG** for the paired sensor file. Find previous photos in the system gallery or **DCIM/Luma**. A compatible RAW viewer may be needed for DNG files.
+
+The original JPEG uses the resolution negotiated by CameraX for 4:3 capture. It may differ from the sensor’s maximum resolution. Software copies are limited to 16 MP for Auto and Portrait, 12 MP for bracketed HDR and stacked Night and 8 MP for DNG development. Memory limits may further reduce the size.
+
+## Build and test
+
+Open the source in Android Studio with JDK 17, SDK Platform 35, Build Tools 34.0.0 and Android SDK Platform Tools. Set ANDROID_HOME or configure the SDK through Android Studio. The first build and Robolectric test need access to Google Maven, Maven Central and Gradle downloads.
+
+    ./gradlew :app:assembleDebug :app:testDebugUnitTest :app:lintDebug
+
+On Windows use gradlew.bat. The APK is in app/build/outputs/apk/debug/. Gradle 8.10.2 is pinned. No private signing key is included. Use a private release keystore and a non-debuggable build before distributing commercially.
+
+## Credits and dependencies
+
+Luma uses Kotlin, Jetpack Compose, CameraX, Camera2 interop, bundled ML Kit models and LiteRT. The [MiDaS v2.1 Small model](https://github.com/isl-org/MiDaS/releases/tag/v2_1) from Intel ISL was converted to 8-bit weights for this build. See the [MIT license and conversion details](app/src/main/assets/Depth-LICENSE.txt), also available in **About Luma**. [PhotonCamera](https://github.com/bjzhou/PhotonCamera) informed the feature choices. The Luma capture and processing code was implemented independently.
+
+[AdaptivePhotoNet](https://github.com/phiiggfdg/adaptive-retouch-6m-onnx/tree/3caa0885d3efff5632bb0d70b15d38df25a9bcc6) supplies a quantized ONNX model. See [attribution](app/src/main/assets/Retouch-NOTICE.txt), the [upstream Apache 2.0 license](app/src/main/assets/Retouch-LICENSE.txt), the [ONNX Runtime MIT license](app/src/main/assets/ORT-LICENSE.txt) and [third-party notices](app/src/main/assets/ORT-ThirdPartyNotices.txt). The app contains no training photos or third-party example APK. The repository flags separate rights for source photos. Review upstream and original data terms before commercial deployment. Luma’s framing and exposure fusion algorithms use no externally sourced training datasets.
+
+## Physical device checklist
+
+1. Check credits, denied permission, settings recovery, background and foreground transitions, mode changes and camera switches.
+2. Test rotated photographs, focus, original metadata, gallery viewing, version comparison, sharing and low storage.
+3. Check HDR, Portrait and Night with and without vendor extensions. Compare the same scene with depth estimation on and off. Try moving subjects and steady scenes under dim lighting.
+4. Test paired RAW capture, manual exposure, zoom, DNG sharing and development on supported hardware. Verify that a JPEG-only lens still captures normally.
+5. Compare with the stock camera and an iPhone under matched framing and lighting. Include mixed light, backlit faces across skin tones, motion and dim scenes. Evaluate highlights, noise, colour, fine detail, blur boundaries and shutter delay. Record the phone, OS, lens, mode and output sizes.
+
+6. In AI Auto, try a backlit static subject, then a moving one. Check Auto, On and Off, EV restoration, exposure-limit behaviour, style strength and flash. Confirm that camera JPEGs remain unchanged. Check all six styles on faces under different light and record processing time, memory usage and capture delay.

@@ -1,0 +1,7 @@
+<resources>
+    <string name="app_name" translatable="false">Luma</string>
+    <string name="app_title" translatable="false">Luma AI Camera</string>
+    <string name="author" translatable="false">SB Luwang</string>
+    <string name="company" translatable="false">Omega Offset Printers</string>
+    <string name="website" translatable="false">omegaoffsetprinters.in</string>
+</resources>

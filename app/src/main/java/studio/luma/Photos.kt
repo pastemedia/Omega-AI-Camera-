@@ -1,0 +1,175 @@
+package studio.luma
+
+import android.content.*
+import android.graphics.*
+import android.net.Uri
+import android.provider.MediaStore.Images.Media
+import com.google.android.gms.tasks.Tasks
+import com.google.mlkit.vision.common.InputImage
+import com.google.mlkit.vision.segmentation.Segmentation
+import com.google.mlkit.vision.segmentation.selfie.SelfieSegmenterOptions
+import java.io.*
+import java.util.concurrent.TimeUnit
+import kotlin.math.*
+
+data class Shot(val original: Uri, val result: Uri, val message: String, val raw: Uri? = null, val label: String = "Enhanced")
+
+internal fun ContentResolver.publish(name: String, write: (OutputStream) -> Unit): Uri {
+    val values = ContentValues().apply {
+        put(Media.DISPLAY_NAME, "$name.jpg")
+        put(Media.MIME_TYPE, "image/jpeg")
+        put(Media.RELATIVE_PATH, "DCIM/Luma")
+        put(Media.IS_PENDING, 1)
+    }
+    val uri = checkNotNull(insert(Media.EXTERNAL_CONTENT_URI, values))
+    try {
+        checkNotNull(openOutputStream(uri)).use(write)
+        values.clear()
+        values.put(Media.IS_PENDING, 0)
+        check(update(uri, values, null, null) == 1)
+        return uri
+    } catch (e: Throwable) {
+        delete(uri, null, null)
+        throw e
+    }
+}
+
+fun savePhoto(
+    context: Context, file: File, mode: Mode, blur: Float, enhance: Boolean,
+    extras: List<File>, useDepth: Boolean, look: Look?, device: Boolean, bracketed: Boolean
+): Shot {
+    val resolver = context.contentResolver
+    val name = "Luma_${System.currentTimeMillis()}"
+    val original = resolver.publish(name + "_original") { out -> file.inputStream().use { it.copyTo(out) } }
+    if (!enhance) return Shot(original, original, "Saved")
+    return runCatching {
+        val bitmap = ImageDecoder.decodeBitmap(ImageDecoder.createSource(file)) { decoder, info, _ ->
+            val size = info.size
+            val heap = Runtime.getRuntime().maxMemory()
+            val limit = if (extras.isEmpty()) min(16_000_000L, heap/16) else min(12_000_000L, heap/24)
+            val scale = sqrt(limit.toDouble() / (size.width.toLong()*size.height))
+            if (scale < 1) decoder.setTargetSize((size.width*scale).toInt(), (size.height*scale).toInt())
+            decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+            decoder.isMutableRequired = true
+            decoder.setTargetColorSpace(ColorSpace.get(ColorSpace.Named.SRGB))
+        }
+        try {
+            val merged = when {
+                bracketed -> fuseHdr(bitmap, extras)
+                mode == Mode.NIGHT -> stackNight(bitmap, extras)
+                else -> 0
+            }
+            if (!process(context, bitmap, mode, blur, useDepth, look, device, merged > 0 && bracketed))
+                return Shot(original, original, "No person detected · Original saved")
+            val result = resolver.publish(name) { check(bitmap.compress(Bitmap.CompressFormat.JPEG, 96, it)) }
+            val status = when {
+                bracketed && merged > 0 -> "HDR · ${merged+1} frames combined"
+                bracketed -> "HDR unavailable · Single frame saved"
+                merged > 0 -> "Night · ${merged+1} frames combined"
+                mode == Mode.NIGHT && !device -> "Night · Single frame saved"
+                else -> "Saved with original"
+            }
+            Shot(original, result, status, label = look?.style?.title ?: "Enhanced")
+        } finally { bitmap.recycle() }
+    }.getOrElse {
+        android.util.Log.w("Luma", "Processing failed", it)
+        Shot(original, original, "Processing unavailable · Original saved")
+    }
+}
+
+private fun subject(photo: Bitmap): Bitmap? {
+    val scale = min(1f, 640f/max(photo.width, photo.height))
+    val small = Bitmap.createScaledBitmap(photo, (photo.width*scale).roundToInt(), (photo.height*scale).roundToInt(), true)
+    val client = Segmentation.getClient(SelfieSegmenterOptions.Builder()
+        .setDetectorMode(SelfieSegmenterOptions.SINGLE_IMAGE_MODE).build())
+    try {
+        val mask = Tasks.await(client.process(InputImage.fromBitmap(small,0)), 15, TimeUnit.SECONDS)
+        val data = mask.buffer
+        val pixels = IntArray(mask.width*mask.height) {
+            val x = ((data.float - .16f)/.68f).coerceIn(0f,1f)
+            Color.rgb(0,0,(255*x*x*(3-2*x)).toInt())
+        }
+        if (pixels.count { (it and 255) > 180 } < pixels.size/100) return null
+        return Bitmap.createBitmap(pixels, mask.width, mask.height, Bitmap.Config.ARGB_8888)
+    } finally {
+        client.close()
+        if (small !== photo) small.recycle()
+    }
+}
+
+// Work one row at a time so full camera frames do not require several full-size copies.
+private fun process(
+    context: Context, photo: Bitmap, mode: Mode, blur: Float, useDepth: Boolean,
+    look: Look?, device: Boolean, fused: Boolean
+): Boolean {
+    val w = photo.width
+    val h = photo.height
+    val mask = if (!device && mode == Mode.PORTRAIT && blur > 0) {
+        val person = subject(photo) ?: return false
+        if (useDepth) refinePortraitDepth(context, photo, person) else person
+    } else null
+    val sample = Bitmap.createScaledBitmap(photo, 100, 100, true)
+    val pixels = IntArray(10000)
+    sample.getPixels(pixels,0,100,0,0,100,100)
+    if (sample !== photo) sample.recycle()
+    val renderer = look?.let {
+        StyleRenderer(it.style, pixels, it.strength, Retouch.predict(context, photo, it.style), w, h)
+    }
+    // A phone-processed JPEG or a fused bracket already has its own tone mapping.
+    val tone = if (device || fused) null else Tone(Scene(pixels).average, mode == Mode.NIGHT)
+    val bg = mask?.let {
+        val ratio = (max(w,h) / (480f - 404f*blur)).coerceAtLeast(2f)
+        // Prefilter in stages to avoid aliasing fine detail.
+        var current = photo
+        var divisor = 2f
+        while (true) {
+            val factor = min(divisor,ratio)
+            val next = Bitmap.createScaledBitmap(current, max(1,(w/factor).toInt()), max(1,(h/factor).toInt()),true)
+            if (current !== photo && current !== next) current.recycle()
+            current = next
+            if (factor == ratio) break
+            divisor *= 2
+        }
+        current
+    }
+    val strip = Bitmap.createBitmap(w,1,Bitmap.Config.ARGB_8888)
+    val canvas = Canvas(strip)
+    val paint = Paint(Paint.FILTER_BITMAP_FLAG)
+    val rect = Rect()
+    fun row(image: Bitmap, y: Int, row: IntArray) {
+        rect.set(0,-y,w,h-y)
+        canvas.drawBitmap(image,null,rect,paint)
+        strip.getPixels(row,0,w,0,0,w,1)
+    }
+    val alpha = IntArray(w) { 255 }
+    val background = IntArray(w)
+    var prev = IntArray(w)
+    var line = IntArray(w)
+    var next = IntArray(w)
+    val output = IntArray(w)
+    photo.getPixels(line,0,w,0,0,w,1)
+    line.copyInto(prev)
+    for (y in 0 until h) {
+        photo.getPixels(next,0,w,0,min(h-1,y+1),w,1)
+        if (mask != null && bg != null) {
+            row(mask,y,alpha)
+            row(bg,y,background)
+        }
+        for (x in 0 until w) {
+            val processed = if (tone == null) line[x] else {
+                val avg = average4(prev[x],next[x],line[max(0,x-1)],line[min(w-1,x+1)])
+                tone.render(line[x], avg, background[x], (alpha[x] and 255)/255f)
+            }
+            output[x] = renderer?.render(processed,x,y) ?: processed
+        }
+        photo.setPixels(output,0,w,0,y,w,1)
+        val old = prev
+        prev = line
+        line = next
+        next = old
+    }
+    mask?.recycle()
+    bg?.recycle()
+    strip.recycle()
+    return true
+}
