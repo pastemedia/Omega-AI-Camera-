@@ -16,10 +16,12 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.*
@@ -131,13 +133,16 @@ internal fun LookPicker(
     var choice by remember(initial) { mutableStateOf(initial.normalized()) }
     var page by remember { mutableStateOf(EditTab.STYLES) }
     var compare by remember { mutableStateOf(false) }
+    val scroll = key(page) { rememberScrollState() }
     val frames = rememberFrames(source, if (editing) null else soft, { choice }, { page })
     fun change(next: Look) {
         compare = false
         choice = next
     }
+    val window = LocalConfiguration.current
     ModalBottomSheet(
         onDismissRequest = close,
+        sheetMaxWidth = if (window.screenWidthDp > window.screenHeightDp) 960.dp else 640.dp,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         containerColor = Color(0xff111113), contentColor = Color.White,
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
@@ -146,41 +151,58 @@ internal fun LookPicker(
                 .background(Color(0xff56565b), CircleShape))
         }
     ) {
-        Column(Modifier.fillMaxWidth().fillMaxHeight(.97f).padding(horizontal = 16.dp)) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text(if (editing) "Edit photo" else "Camera looks", Modifier.weight(1f).semantics { heading() },
-                    fontSize = 21.sp, fontWeight = FontWeight.SemiBold)
-                TextButton(onClick = { change(Look(strength = 0f)) }) { Text("Reset", color = gold) }
-            }
-            BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
-                if (maxHeight < 340.dp && maxWidth >= 460.dp && source != null) {
-                    Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Comparison(frames, choice, compare, { compare = it }, Modifier.weight(1f).fillMaxHeight())
-                        EditControls(page, { page = it }, choice, ::change, frames,
-                            Modifier.weight(1.25f).fillMaxHeight())
-                    }
-                } else {
-                    Column(Modifier.fillMaxSize()) {
-                        if (source != null) {
-                            Comparison(frames, choice, compare, { compare = it },
-                                Modifier.fillMaxWidth().height((this@BoxWithConstraints.maxHeight * .42f).coerceAtMost(372.dp)))
-                        } else {
-                            Text("Preview unavailable", color = Color.LightGray, fontSize = 13.sp)
-                        }
-                        EditControls(page, { page = it }, choice, ::change, frames,
-                            Modifier.fillMaxWidth().weight(1f))
-                    }
-                }
-            }
-            HorizontalDivider(color = Color(0xff343438))
-            Row(Modifier.fillMaxWidth().padding(vertical = 9.dp),
-                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                TextButton(onClick = close, modifier = Modifier.heightIn(min = 48.dp)) { Text("Cancel", color = Color.White) }
+        BoxWithConstraints(Modifier.fillMaxWidth().fillMaxHeight(.97f).safeDrawingPadding()
+            .padding(horizontal = 16.dp)) {
+            val wide = maxWidth >= 420.dp && maxWidth > maxHeight
+            val title = if (editing) "Edit photo" else "Camera looks"
+            val save: @Composable (Modifier) -> Unit = { modifier ->
                 Button(onClick = { apply(choice) }, enabled = !editing || choice.hasEdits,
-                    modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                    modifier = modifier.heightIn(min = 48.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = gold, contentColor = Color.Black,
                         disabledContainerColor = Color(0xff353537), disabledContentColor = Color.LightGray)) {
                     Text(if (editing) "Save copy" else "Apply", fontWeight = FontWeight.SemiBold)
+                }
+            }
+            // Keep every action reachable without scrolling past the preview on short screens.
+            Column(Modifier.fillMaxSize()) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text(title, Modifier.weight(1f).semantics { heading() }, maxLines = 1,
+                        overflow = TextOverflow.Ellipsis, fontSize = 21.sp, fontWeight = FontWeight.SemiBold)
+                    TextButton(onClick = { change(Look(strength = 0f)) }) { Text("Reset", color = gold) }
+                    if (wide) {
+                        TextButton(onClick = close) { Text("Cancel", color = Color.White) }
+                        save(Modifier.padding(start = 8.dp))
+                    }
+                }
+                if (wide && source != null) {
+                    Row(Modifier.fillMaxWidth().weight(1f).padding(top = 4.dp, bottom = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                        Comparison(frames, choice, compare, { compare = it }, Modifier.weight(1f).fillMaxHeight())
+                        EditControls(page, { page = it }, choice, ::change, frames, scroll,
+                            Modifier.weight(1.1f).fillMaxHeight())
+                    }
+                } else {
+                    BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
+                        val previewHeight = (maxHeight * .42f).coerceAtMost(372.dp)
+                        Column(Modifier.fillMaxSize()) {
+                            if (source != null) {
+                                Comparison(frames, choice, compare, { compare = it },
+                                    Modifier.fillMaxWidth().height(previewHeight))
+                            } else {
+                                Text("Preview unavailable", color = Color.LightGray, fontSize = 13.sp)
+                            }
+                            EditControls(page, { page = it }, choice, ::change, frames, scroll,
+                                Modifier.fillMaxWidth().weight(1f))
+                        }
+                    }
+                }
+                if (!wide) {
+                    HorizontalDivider(color = Color(0xff343438))
+                    Row(Modifier.fillMaxWidth().padding(vertical = 9.dp),
+                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        TextButton(onClick = close) { Text("Cancel", color = Color.White) }
+                        save(Modifier.weight(1f))
+                    }
                 }
             }
         }
@@ -219,7 +241,7 @@ private fun Comparison(
 @Composable
 private fun EditControls(
     page: EditTab, selectPage: (EditTab) -> Unit, choice: Look, change: (Look) -> Unit,
-    frames: LookFrames, modifier: Modifier
+    frames: LookFrames, scroll: ScrollState, modifier: Modifier
 ) {
     Column(modifier) {
         Row(Modifier.fillMaxWidth().padding(vertical = 7.dp)
@@ -236,7 +258,7 @@ private fun EditControls(
         }
         val status = frames.current?.takeIf { it.look == choice }
         key(page) {
-            Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()).padding(bottom = 10.dp)) {
+            Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(scroll).padding(bottom = 10.dp)) {
                 when (page) {
                     EditTab.STYLES -> {
                         Strength("Style strength", choice.strength) { change(choice.copy(strength = it)) }

@@ -174,6 +174,38 @@ class LookUiTest {
         }
     }
 
+    @Test @Config(qualifiers = "w568dp-h320dp-land-xhdpi")
+    fun landscapeKeepsPreviewAndSaveBesideScrollableControls() {
+        open(Look(strength = 0f), editing = true, source = previewFrame())
+        with(compose) {
+            onNodeWithText("Filters").performClick()
+            onNodeWithText("Warm").performScrollTo().performClick()
+            strength("Filter intensity", .8f)
+            waitUntil(10_000) {
+                onAllNodesWithContentDescription("Combined preview").fetchSemanticsNodes().isNotEmpty() &&
+                    onAllNodes(hasProgressBarRangeInfo(ProgressBarRangeInfo.Indeterminate)).fetchSemanticsNodes().isEmpty()
+            }
+            val preview = onNodeWithContentDescription("Combined preview").assertIsDisplayed()
+                .fetchSemanticsNode().boundsInRoot
+            val tabs = onNodeWithText("Styles").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+            assertTrue("Preview should sit beside the controls", preview.right <= tabs.left)
+            assertTrue("Preview should use most of the display height", preview.height > 320f)
+            onNodeWithText("Save copy").assertIsDisplayed().assertIsEnabled()
+            onNodeWithText("Reset").assertIsDisplayed()
+            onNodeWithText("Cancel").assertIsDisplayed()
+            if (previewDir != null) {
+                waitUntil(10_000) { onAllNodesWithText("S").fetchSemanticsNodes().isEmpty() }
+                screenshot("editor-landscape.png")
+            }
+            onNodeWithText("Original").performClick().assertIsOn()
+            onNodeWithText("Retouch").performClick()
+            strength("Auto balance", .4f)
+            onNodeWithText("Original").assertIsOff()
+            onNodeWithText("Save copy").performClick()
+            assertEquals(Look(strength = 0f, filter = PhotoFilter.WARM, filterStrength = .8f, balance = .4f), saved)
+        }
+    }
+
     @Test fun compareOriginalAndCancelWithoutSaving() {
         open(Look(strength = 0f), editing = true,
             source = Bitmap.createBitmap(64, 80, Bitmap.Config.ARGB_8888))

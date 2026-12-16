@@ -30,4 +30,24 @@ class ReviewTransformTest {
         assertEquals(moved,moved.move(viewport,portrait,centre,Offset.Zero,Float.NaN))
         assertEquals(moved,moved.move(IntSize.Zero,portrait,centre,Offset.Zero,2f))
     }
+
+    @Test fun rotationPreservesZoomAndTheSubjectAtTheCentre() {
+        val landscape = IntSize(800,400)
+        val photo = IntSize(1200,800)
+        val before = ReviewTransform().move(viewport,photo,centre,Offset(-90f,50f),4f)
+        val rotated = before.resized(viewport,landscape,photo)
+        // The fitted image grows from 400 to 600 px wide.
+        assertEquals(4f,rotated.zoom,0f)
+        assertEquals(-135f,rotated.pan.x,.01f)
+        assertEquals(75f,rotated.pan.y,.01f)
+        assertEquals(before,rotated.resized(landscape,viewport,photo))
+    }
+
+    @Test fun rotationClampsPanWhenTheImageIsNarrowerThanTheNewView() {
+        val before = ReviewTransform().move(viewport,portrait,centre,Offset(150f,120f),2f)
+        assertEquals(before,before.resized(viewport,IntSize.Zero,portrait))
+        val rotated = before.resized(viewport,IntSize(800,400),portrait)
+        assertEquals(0f,rotated.pan.x,.01f)
+        assertEquals(60f,rotated.pan.y,.01f)
+    }
 }

@@ -38,6 +38,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -124,9 +125,19 @@ private fun decodeReview(resolver: ContentResolver, uri: Uri): ReviewImage {
     return ReviewImage(bitmap, dimensions)
 }
 
+private val IntSize.hasArea get() = width > 0 && height > 0
+
 internal data class ReviewTransform(val zoom: Float = 1f, val pan: Offset = Offset.Zero) {
+    // Keep the same subject at the centre after a resize, within the new pan limits.
+    fun resized(previous: IntSize, view: IntSize, photo: IntSize): ReviewTransform {
+        if (zoom == 1f || previous == view || !previous.hasArea || !view.hasArea || !photo.hasArea) return this
+        fun fit(size: IntSize) = min(size.width.toFloat()/photo.width, size.height.toFloat()/photo.height)
+        val scaled = copy(pan = pan * (fit(view) / fit(previous)))
+        return scaled.move(view, photo, Offset.Zero, Offset.Zero, 1f)
+    }
+
     fun move(view: IntSize, photo: IntSize, focus: Offset, drag: Offset, factor: Float): ReviewTransform {
-        if (view.width<=0 || view.height<=0 || photo.width<=0 || photo.height<=0 ||
+        if (!view.hasArea || !photo.hasArea ||
             !factor.isFinite() || !focus.isFinite || !drag.isFinite) return this
         val next = (zoom*factor).coerceIn(1f,6f)
         if (next == 1f) return ReviewTransform()
@@ -212,12 +223,22 @@ private fun ReviewContent(shot: Shot, onEdited: (Shot) -> Unit, close: () -> Uni
         }
     }
     var bounds by remember { mutableStateOf(IntSize.Zero) }
-    var transform by remember(shot,bounds) { mutableStateOf(ReviewTransform()) }
+    var transform by remember(shot) { mutableStateOf(ReviewTransform()) }
+    val wide = bounds.width > bounds.height && with(LocalDensity.current) { bounds.width.toDp() >= 420.dp }
     val scope = rememberCoroutineScope()
     var animation by remember { mutableStateOf<Job?>(null) }
     Box(
         Modifier.fillMaxSize().background(Color.Black).clipToBounds()
-            .onSizeChanged { bounds = it }
+            .onSizeChanged { size ->
+                if (size.hasArea && bounds != size) {
+                    animation?.cancel()
+                    // A second version can still be decoding when the display rotates.
+                    val reference = bitmap ?: previews.values.firstNotNullOfOrNull { it.image }
+                    if (reference != null)
+                        transform = transform.resized(bounds, size, IntSize(reference.width, reference.height))
+                    bounds = size
+                }
+            }
             .then(if (showNotes || editor != null) Modifier.clearAndSetSemantics {} else Modifier)
             .semantics { paneTitle = "Photo review" }
             .pointerInput(Unit) { awaitPointerEventScope { while (true) awaitPointerEvent() } },
@@ -273,7 +294,8 @@ private fun ReviewContent(shot: Shot, onEdited: (Shot) -> Unit, close: () -> Uni
             enter=fadeIn(tween(150)),exit=fadeOut(tween(150))) {
             Row(
                 Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(Color.Black,Color.Transparent)))
-                    .padding(start=14.dp,end=14.dp,top=8.dp,bottom=28.dp),
+                    .padding(horizontal = 14.dp).padding(top = if (wide) 2.dp else 8.dp,
+                        bottom = if (wide) 12.dp else 28.dp),
                 verticalAlignment=Alignment.CenterVertically
             ) {
                 ReviewAction(false,"Back to camera",close)
@@ -306,10 +328,11 @@ private fun ReviewContent(shot: Shot, onEdited: (Shot) -> Unit, close: () -> Uni
         }
         AnimatedVisibility(visible=(controls || bitmap == null) && (comparison || extraRaw != null || hasNotes),
             modifier=Modifier.align(Alignment.BottomCenter),enter=fadeIn(tween(150)),exit=fadeOut(tween(150))) {
-            Column(Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(Color.Transparent,Color.Black)))
-                .padding(start=16.dp,end=16.dp,bottom=18.dp,top=36.dp),horizontalAlignment=Alignment.CenterHorizontally) {
+            val bar = Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(Color.Transparent,Color.Black)))
+                .padding(horizontal = 16.dp).padding(bottom = if (wide) 6.dp else 18.dp, top = if (wide) 14.dp else 36.dp)
+            val tabs: @Composable (Modifier) -> Unit = { modifier ->
                 if (comparison) {
-                    Row(Modifier.widthIn(max=300.dp).fillMaxWidth().clip(CircleShape)
+                    Row(modifier.widthIn(max=300.dp).fillMaxWidth().clip(CircleShape)
                         .background(Color(0xe629292d)).padding(4.dp).selectableGroup()) {
                         for (isOriginal in listOf(true,false)) {
                             val selected = original == isOriginal
@@ -324,29 +347,43 @@ private fun ReviewContent(shot: Shot, onEdited: (Shot) -> Unit, close: () -> Uni
                         }
                     }
                 }
-                if (hasNotes || extraRaw != null) {
-                    Row(
-                        Modifier.fillMaxWidth().padding(top = if (comparison) 6.dp else 0.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        if (hasNotes) {
-                            TextButton(
-                                onClick = { showNotes = true },
-                                modifier = Modifier.weight(1f, fill = false).heightIn(min = 48.dp)
-                                    .semantics { contentDescription = "Why this shot" },
-                                colors = ButtonDefaults.textButtonColors(contentColor = gold)
-                            ) {
-                                Icon(Icons.Default.Info, null, Modifier.size(18.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text("Why this shot", textAlign = TextAlign.Center)
-                            }
+            }
+            val actions: @Composable RowScope.() -> Unit = {
+                val button = if (wide) Modifier else Modifier.weight(1f, fill = false)
+                if (hasNotes) {
+                    if (wide && extraRaw != null) {
+                        IconButton(onClick = { showNotes = true }) {
+                            Icon(Icons.Default.Info, "Why this shot", tint = gold)
                         }
-                        if (extraRaw != null) {
-                            TextButton({ share(extraRaw) }, Modifier.weight(1f, fill = false)) {
-                                Text("Share DNG", color = gold, textAlign = TextAlign.Center)
-                            }
+                    } else {
+                        TextButton(onClick = { showNotes = true },
+                            modifier = button.heightIn(min = 48.dp).semantics { contentDescription = "Why this shot" },
+                            colors = ButtonDefaults.textButtonColors(contentColor = gold)) {
+                            Icon(Icons.Default.Info, null, Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Why this shot", textAlign = TextAlign.Center)
                         }
+                    }
+                }
+                if (extraRaw != null) {
+                    TextButton({ share(extraRaw) }, button) {
+                        Text("Share DNG", color = gold, textAlign = TextAlign.Center)
+                    }
+                }
+            }
+            val spacing = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)
+            if (wide) {
+                Row(bar, horizontalArrangement = spacing, verticalAlignment = Alignment.CenterVertically) {
+                    tabs(Modifier.weight(1f, fill = false))
+                    actions()
+                }
+            } else {
+                Column(bar, horizontalAlignment = Alignment.CenterHorizontally) {
+                    tabs(Modifier)
+                    if (hasNotes || extraRaw != null) {
+                        Row(Modifier.fillMaxWidth().padding(top = if (comparison) 6.dp else 0.dp),
+                            horizontalArrangement = spacing, verticalAlignment = Alignment.CenterVertically,
+                            content = actions)
                     }
                 }
             }

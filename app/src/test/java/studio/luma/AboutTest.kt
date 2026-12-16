@@ -24,6 +24,17 @@ import org.robolectric.annotation.Config
 class AboutTest {
     @get:Rule val compose = createAndroidComposeRule<MainActivity>()
 
+    @Test @Config(qualifiers = "w568dp-h320dp-land-xhdpi")
+    fun permissionActionIsVisibleOnALandscapePhone() {
+        with(compose) {
+            onNodeWithText("Omega Offset Printers").assertIsDisplayed()
+            onNodeWithText("Allow camera").assertIsDisplayed()
+            onNodeWithText("About Luma").assertIsDisplayed().performClick()
+            onNodeWithText("SB Luwang").performScrollTo().assertIsDisplayed()
+            onNodeWithText("Done").performClick()
+        }
+    }
+
     @Test fun creditsAndExternalWebsiteAreAvailableBeforeCameraAccess() {
         with(compose) {
             onNodeWithText("Omega Offset Printers").assertIsDisplayed()

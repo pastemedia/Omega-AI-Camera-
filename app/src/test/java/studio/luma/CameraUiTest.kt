@@ -18,7 +18,12 @@ import androidx.compose.ui.geometry.Offset
 import androidx.camera.core.ExposureState
 import androidx.camera.core.ZoomState
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.ui.unit.DpSize
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.material3.*
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -90,7 +95,7 @@ private fun previewCamera(pendingEv: MutableList<CallbackToFutureAdapter.Complet
                 "mock EV"
             }
             "setZoomRatio" ->
-                CallbackToFutureAdapter.getFuture<Int> { reply -> reply.set(0); "mock camera" }
+                CallbackToFutureAdapter.getFuture<Void> { reply -> reply.set(null); "mock camera" }
             else -> error(it)
         }
     }
@@ -110,6 +115,7 @@ class CameraUiTest {
     @get:Rule val compose = createAndroidComposeRule<MainActivity>()
     private val active = mutableStateOf(true)
     private var shots = 0
+    private val windowSize = mutableStateOf<DpSize?>(null)
     private val previewDir = System.getenv("LUMA_PREVIEW_DIR")?.let(::File)
 
     private fun showCamera(): Lens = with(compose) {
@@ -120,9 +126,14 @@ class CameraUiTest {
             val lens = Lens(activity).apply { camera = previewCamera(); flipAvailable = true }
             activity.setContent {
                 MaterialTheme(colorScheme=darkColorScheme(primary=gold,onPrimary=Color.Black,background=Color.Black)) {
-                    Surface(Modifier.fillMaxSize(),color=Color.Black,contentColor=Color.White) {
-                        CameraScreen(lens,0f,active.value,shoot = { shots++ }) {
-                            if (sample != null) Image(sample,null,Modifier.fillMaxSize(),contentScale=ContentScale.Crop)
+                    Box(Modifier.fillMaxSize()) {
+                        val size = windowSize.value
+                        Surface(if (size == null) Modifier.fillMaxSize() else Modifier.size(size),
+                            color=Color.Black,contentColor=Color.White) {
+                            CameraScreen(lens,0f,active.value,shoot = { shots++ }) {
+                                if (size != null) AndroidView({ lens.view }, Modifier.fillMaxSize())
+                                else if (sample != null) Image(sample,null,Modifier.fillMaxSize(),contentScale=ContentScale.Crop)
+                            }
                         }
                     }
                 }
@@ -143,6 +154,110 @@ class CameraUiTest {
             }
         }
         directory.resolve("$name.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG,100,it) }
+    }
+
+    @Test @Config(qualifiers = "w852dp-h393dp-land-xxhdpi")
+    fun landscapePhotoAndVideoUseFullProportionsAndKeepTheShutterOnTheRight(): Unit = with(compose) {
+        val lens = showCamera()
+        try {
+            val finder = onNodeWithContentDescription("Viewfinder")
+            val shutter = onNodeWithContentDescription("Take photo")
+            val frame = finder.fetchSemanticsNode().boundsInRoot
+            val button = shutter.fetchSemanticsNode().boundsInRoot
+            assertEquals(4f/3f,frame.width/frame.height,.01f)
+            assertTrue(button.left >= frame.right)
+            assertEquals(frame.center.y, button.center.y, 2f)
+            Mode.entries.forEach { onNodeWithText(it.caption).assertIsDisplayed() }
+            render("landscape-photo")
+            shutter.performClick()
+            runOnIdle {
+                assertEquals(1, shots)
+                lens.mode = Mode.VIDEO
+                lens.video.graded = true
+                lens.lensHasAf = true
+            }
+            val film = finder.fetchSemanticsNode().boundsInRoot
+            assertEquals(16f/9f,film.width/film.height,.01f)
+            assertEquals(button,onNodeWithContentDescription("Record video").fetchSemanticsNode().boundsInRoot)
+            runOnIdle { lens.view.layout(0,0,film.width.toInt(),film.height.toInt()) }
+            finder.performTouchInput { longClick(center) }
+            onNodeWithText("AF LOCK").assertIsDisplayed()
+            onNodeWithContentDescription("Cinematic grade").assertIsOn()
+            onNodeWithContentDescription("Microphone off").assertIsDisplayed()
+            render("landscape-video")
+            onNodeWithContentDescription("Record video").performClick()
+            runOnIdle { assertEquals(2,shots) }
+        } finally { runOnUiThread { lens.close() } }
+    }
+
+    @Test @Config(qualifiers = "w568dp-h320dp-land-xhdpi")
+    fun shortLandscapeKeepsControlsAndSettingsAccessible(): Unit = with(compose) {
+        val lens = showCamera()
+        try {
+            val shutter = onNodeWithContentDescription("Take photo")
+            val position = shutter.fetchSemanticsNode().boundsInRoot
+            onNodeWithContentDescription("Zoom 2 times").performClick().assertIsSelected()
+            runOnIdle { lens.mode = Mode.PORTRAIT }
+            onNodeWithContentDescription("Portrait blur").performClick()
+            onNodeWithText("Blur ",substring=true).assertIsDisplayed()
+            render("landscape-portrait")
+            onNodeWithContentDescription("Camera settings").performClick()
+            onNodeWithText("Grid").performScrollTo().assertIsDisplayed()
+            onNodeWithText("Done").performClick()
+            runOnIdle { lens.mode = Mode.PRO; lens.near = 8f; lens.whites = listOf(1,5) }
+            onNodeWithText("Focus").performClick()
+            onNodeWithText("AF").assertIsDisplayed()
+            onNodeWithContentDescription("Switch camera").assertIsDisplayed()
+            assertEquals(position,shutter.fetchSemanticsNode().boundsInRoot)
+            render("landscape-pro")
+            runOnIdle { lens.mode = Mode.VIDEO }
+            onNodeWithText("00:00:00").assertIsDisplayed()
+            onNodeWithContentDescription("Record video").assertIsDisplayed()
+            render("landscape-compact-video")
+        } finally { runOnUiThread { lens.close() } }
+    }
+
+    @Test @Config(qualifiers = "w840dp-h840dp-xhdpi")
+    fun resizeKeepsCameraViewLockAndCountdownAcrossTurns(): Unit = with(compose) {
+        val upright = DpSize(380.dp, 800.dp)
+        windowSize.value = upright
+        val lens = showCamera()
+        try {
+            val finder = onNodeWithContentDescription("Viewfinder")
+            val parent = runOnIdle {
+                lens.lensHasAf = true
+                lens.setMagnification(2f)
+                lens.adjustExposure(2)
+                checkNotNull(lens.view.parent)
+            }
+            finder.performTouchInput { longClick(center) }
+            onNodeWithText("AF LOCK").assertIsDisplayed()
+            onNodeWithContentDescription("Zoom 2 times").assertIsSelected()
+            runOnIdle {
+                lens.rotatePreview(android.view.Surface.ROTATION_90)
+                windowSize.value = DpSize(800.dp, 380.dp)
+            }
+            val frame = finder.fetchSemanticsNode().boundsInRoot
+            assertEquals(4f/3f,frame.width/frame.height,.01f)
+            onNodeWithText("AF LOCK").assertIsDisplayed()
+            onNodeWithContentDescription("Zoom 2 times").assertIsSelected()
+            onNodeWithContentDescription("Self-timer off").performClick()
+            onNodeWithContentDescription("Take photo").performClick()
+            runOnIdle {
+                lens.rotatePreview(android.view.Surface.ROTATION_270)
+                assertEquals(2,lens.ev)
+                assertSame(parent,lens.view.parent)
+                lens.rotatePreview(android.view.Surface.ROTATION_0)
+                windowSize.value = upright
+            }
+            onNodeWithContentDescription("Cancel timer").assertIsDisplayed()
+            mainClock.advanceTimeBy(3300)
+            onNodeWithText("AF LOCK").assertIsDisplayed()
+            runOnIdle {
+                assertSame(parent,lens.view.parent)
+                assertEquals(1,shots)
+            }
+        } finally { runOnUiThread { lens.close() } }
     }
 
     @Test fun streamFailureLeavesEscapeRoutesButNoShutter(): Unit = with(compose) {

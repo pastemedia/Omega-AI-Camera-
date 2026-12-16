@@ -1,4 +1,4 @@
-# Luma AI Camera 3.9
+# Luma AI Camera 3.10
 
 | Credit | Details |
 | --- | --- |
@@ -10,16 +10,18 @@ Luma is a photo and video camera for Android 10 or newer. Open **About Luma** on
 
 ## Install
 
-Open `Luma-3.9-debug.apk` on the phone and select **Install** or **Update**. If Android asks, allow installs from that file manager temporarily and disable the permission afterwards. This is a debug build for evaluation. Developers can also use `adb install -r Luma-3.9-debug.apk`. The package name is `studio.luma.camera`. Locally rebuilt APKs may use a different signing key.
+Open `Luma-3.10-debug.apk` on the phone and select **Install** or **Update**. If Android asks, allow installs from that file manager temporarily and disable the permission afterwards. This is a debug build for evaluation. Developers can also use `adb install -r Luma-3.10-debug.apk`. The package name is `studio.luma.camera`. Locally rebuilt APKs may use a different signing key.
 
-## Changes in 3.9
+## Portrait and landscape
 
-- **Camera settings** opens with the current mode’s controls. Look under **Camera tips** for gestures. Tap a nonzero EV reading to return to zero without releasing AF LOCK.
-- If a stream fails to start, switch modes or lenses, or tap **Try again**. After returning to the app, the zoom and exposure readouts follow the camera.
-- Movement interrupts automatic burst decisions and framing suggestions. A saved HDR preference only blocks motion protection when the bracket can run.
-- Luma finishes each JPEG or DNG write before making it visible in the gallery. If one file in a pair fails, the other can still be saved.
+Turn on Android **Auto-rotate**, then turn the phone either way. Photo, Night, Portrait, Pro and Video all support landscape. The Portrait camera mode controls background blur and works in either orientation.
 
-See the [3.9 audit](AUDIT.md) for test coverage and remaining hardware checks.
+- **Upright**, the shutter and mode strip sit below the viewfinder. **Sideways**, tap the mode list beside the right-hand shutter. The camera switch is above the shutter and the last capture is below it. Swipe horizontally on the image in either layout. Photo controls move to the left, and video controls stay across the top.
+- **While shooting**, the preview and analysis rotate in place. A held focus point follows the frame. You can rotate during a countdown. A photo burst uses the orientation at shutter release. Each video uses the orientation at the start of the take. Start a new clip to change the saved orientation.
+- **In review**, turn the phone to inspect a wide shot. The viewer retains zoom and keeps the subject centred within the available pan range. In the landscape editor the image stays beside the controls.
+- **With system rotation locked**, the interface follows Android’s lock. Luma can still use the phone’s orientation sensor for a new photo or video.
+
+See the [orientation audit](AUDIT.md) for automated coverage and hardware checks.
 
 ## Focus and motion
 
@@ -62,7 +64,7 @@ Four small models add exposure advice, variable Auto HDR exposures, Auto balance
 
 ## Camera looks and review edits
 
-**Before capture**, choose Photo, Night or Portrait and tap the three circles above the viewfinder. **Camera looks** combines three tabs on a frozen frame. Tap **Original** to compare. **Apply** remembers your choices for future enhanced copies. **Reset** clears them and **Cancel** discards adjustments. Selecting an effect enables the copy. Pro captures retain their original JPEG and optional DNG.
+**Before capture**, choose Photo, Night or Portrait and tap the three circles on the camera toolbar. **Camera looks** combines three tabs on a frozen frame. Tap **Original** to compare. **Apply** remembers your choices for future enhanced copies. **Reset** clears them and **Cancel** discards adjustments. Selecting an effect enables the copy. Pro captures retain their original JPEG and optional DNG.
 
 | Control | What it changes |
 | --- | --- |
@@ -96,17 +98,17 @@ With **Soft light** off, Luma uses the earlier [photo denoiser](training/README.
 
 ## Camera controls
 
-The viewfinder has a fixed shutter, a centered mode strip and a row of zoom stops based on the lens range. The automatic camera mode is now called **Photo**. Read the [UI and performance audit](AUDIT.md) for implementation details and remaining device checks.
+The viewfinder has a fixed shutter, a mode selector and a row of zoom stops based on the lens range. The automatic camera mode is now called **Photo**. Read the [UI and performance audit](AUDIT.md) for implementation details and remaining device checks.
 
-- Swipe left or right across the preview or the mode strip. Tap a visible mode to go there directly.
+- Swipe left or right across the preview or the horizontal mode strip. Tap a visible mode to go there directly.
 - Tap to focus. Hold to lock focus and tap to release. Slide vertically in the viewfinder to change exposure where supported. A yellow square and sun show the focus point and exposure adjustment. Tap the EV reading to reset exposure. Pinch to zoom or tap a zoom ratio.
 - Press either volume button once to shoot. Tap the timer to cycle through 3 seconds, 10 seconds and off. To cancel the countdown, tap the square stop button or press Back. Leaving the camera cancels it as well.
-- Tap the sliders at the upper right for settings. The app remembers selected guides, processing preferences and supported RAW settings. Flash and self-timer choices are temporary.
+- Tap the sliders icon for settings. The app remembers selected guides, processing preferences and supported RAW settings. Flash and self-timer choices are temporary.
 - Tap the last photo, then pinch or double-tap to zoom. Drag to pan, tap once to hide the controls, or switch versions to inspect the same area.
 
 ## Photography tools
 
-**Photographic styles** — In Photo, Night or Portrait, tap the three overlapping circles above the viewfinder. Compare Natural, Vivid, Cinema, Portrait, Film and Moody on a single preview frame. Move the strength slider, then tap **Apply** to use the selection for future processed copies. Zero disables style grading. Luma remembers the selection and strength. Previews approximate the final look because the scene and the camera’s processing can change at capture. Pro mode leaves the camera JPEG and DNG alone.
+**Photographic styles** — In Photo, Night or Portrait, tap the three overlapping circles on the camera toolbar. Compare Natural, Vivid, Cinema, Portrait, Film and Moody on a single preview frame. Move the strength slider, then tap **Apply** to use the selection for future processed copies. Zero disables style grading. Luma remembers the selection and strength. Previews approximate the final look because the scene and the camera’s processing can change at capture. Pro mode leaves the camera JPEG and DNG alone.
 
 The on-device model analyzes a 224 × 224 copy and predicts colour and tone adjustments. Luma applies these at the processed photo’s resolution. Its renderer softens changes on skin-like colours and limits clipping. Low-RAM devices and phones where the model cannot run use adjustments derived from pixel statistics. No photos are sent to a server.
 
@@ -126,15 +128,15 @@ Tap **Allow camera**, then swipe across the preview or tap a mode label. Tap a s
 
 - **Photo** prefers device HDR where available. Turn off Device HDR for flash. To keep enhancement to one frame, also turn off Luma HDR and Auto Night. Standard Photo mode requests a fixed 30 fps exposure range during movement on compatible cameras. The hardware may override this request.
 - **Night** prefers the phone’s Night extension. To try Luma’s three-frame processing, turn off **Use device Night mode** if available. Hold steady through all three shots. Luma aligns up to two additional JPEGs to the first, rejects large differences and reduces blending on moving subjects. It keeps the first JPEG and saves a processed copy. If no other frame aligns, Luma processes one exposure. The on-screen message reports how many frames were used.
-- **Portrait** uses an on-device person mask. Tap the aperture icon at the top and adjust blur before shooting. **Estimate depth with AI** uses MiDaS to reduce blur near the subject’s estimated depth. Low-memory phones or unavailable inference fall back to the person mask. Fine hair and object boundaries may show artifacts. If separation fails, Luma skips blur. Independent edits can still be saved on a copy. Select **Use device portrait** for the manufacturer’s processing where supported.
+- **Portrait** uses an on-device person mask. Tap the aperture icon on the toolbar and adjust blur before shooting. **Estimate depth with AI** uses MiDaS to reduce blur near the subject’s estimated depth. Low-memory phones or unavailable inference fall back to the person mask. Fine hair and object boundaries may show artifacts. If separation fails, Luma skips blur. Independent edits can still be saved on a copy. Select **Use device portrait** for the manufacturer’s processing where supported.
 - **Pro** exposes controls supported by the selected camera. Changing ISO or Time switches both to manual, initializing the other at ISO 100 or 1/100 s within the available ranges. Focus is in diopters, with zero representing infinity. WB selects camera presets. Reset restores automatic control. Tap-to-focus and EV depend on automatic focus and exposure.
 - **Pro RAW** is optional. Select Pro and tap the settings sliders. Enable **Save RAW + JPEG** on a compatible lens before adjusting manual controls. Changing the format resets those controls. Enable **Develop an extra JPEG from DNG** for a third file where the platform can decode the DNG within memory limits. Luma adjusts shadows and highlights on the decoded image. DNG decoding and the use of embedded previews depend on the phone. Development does not overwrite the original files.
 
-Use the zoom buttons or switch between front and rear cameras. Android chooses physical lenses or digital cropping. A zoom ratio does not guarantee optical zoom. The interface stays upright in portrait. Capture orientation follows the phone. The grid, level and histogram are in settings. Histogram and motion hints sample the preview.
+Use the zoom buttons or switch between front and rear cameras. Android chooses physical lenses or digital cropping. A zoom ratio does not guarantee optical zoom. The interface follows the display. New captures follow the phone’s orientation. The grid, level and histogram are in settings. Histogram and motion hints sample the preview.
 
 ## Review and share
 
-Tap the lower-left thumbnail for the latest shot in this session. Compare versions, share the displayed photo, or use **Share DNG** for the paired sensor file. Find previous photos in the system gallery or **DCIM/Luma**. A compatible RAW viewer may be needed for DNG files.
+Tap the thumbnail beside or below the shutter for the latest shot in this session. Compare versions, share the displayed photo, or use **Share DNG** for the paired sensor file. Find previous photos in the system gallery or **DCIM/Luma**. A compatible RAW viewer may be needed for DNG files.
 
 The viewer uses scaled previews up to 5 MP per version. Sharing sends the selected file at its saved resolution. The original JPEG uses the resolution negotiated by CameraX for 4:3 capture. It may differ from the sensor’s maximum resolution. Software copies are limited to 16 MP for Photo, Portrait and review edits, 12 MP for bracketed HDR and stacked Night and 8 MP for DNG development. Memory limits may further reduce the size.
 
@@ -173,3 +175,5 @@ Luma uses Kotlin, Jetpack Compose, CameraX, Camera2 interop, bundled ML Kit mode
 17. Toggle Soft light and check persistence across Photo, Night, Portrait and CINE. Compare the original, frozen preview and enhanced copy of a dim textured subject, a bright sky and a backlit face. Test motion, cuts, a focus tap and a slow pan from shadows into daylight. Inspect the recorded file for exposure pumping, detail loss, dropped frames and heating. Verify STD and Pro bypass the adjustment.
 18. Lock on near text, wait ten seconds and recompose with a distant background or a face entering the scene. Take two photos, then repeat before and during video recording. Check exposure drags, tap release, zoom, camera changes, manual focus, interruptions, unsuccessful locks and fixed-focus lenses. Verify continuous focus resumes when the subject approaches.
 19. Compare Motion protection on and off with a moving target and handheld shake in daylight and indoor light. Check original JPEG EXIF against the requests in **Why this shot**. Compare sharpness, noise, shutter delay, exposure recovery, burst suppression and video stabilization crop. Include a lens without manual sensor control and a phone without a gyroscope.
+20. Rotate from portrait to each landscape direction in every mode. Check tap focus, the AF lock indicator, face boxes, zoom, guides, the countdown and both volume keys. Check front camera mirroring. Test with Auto-rotate enabled and with rotation locked.
+21. Turn the phone during a burst and during CINE and STD recording. Verify the saved orientation stays fixed for each take and the next take uses the new orientation. Compare the preview with playback, including on phones whose natural display orientation is landscape.

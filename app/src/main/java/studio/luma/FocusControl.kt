@@ -10,10 +10,19 @@ import androidx.camera.core.MeteringPoint
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.geometry.Offset
 import java.util.concurrent.Executor
 import java.util.concurrent.TimeUnit
 
-internal data class FocusLock(val x: Float, val y: Float, val locked: Boolean)
+/** Normalized preview coordinates at the time of the hold. Never restart AF on a turn. */
+internal data class FocusLock(val x: Float, val y: Float, val locked: Boolean, val rotation: Int = 0) {
+    fun position(displayRotation: Int): Offset = when ((displayRotation - rotation + 4) % 4) {
+        1 -> Offset(y, 1f - x)
+        2 -> Offset(1f - x, 1f - y)
+        3 -> Offset(1f - y, x)
+        else -> Offset(x, y)
+    }
+}
 
 internal fun supportsFocusLock(modes: IntArray?, nearest: Float?) =
     modes?.contains(CaptureRequest.CONTROL_AF_MODE_AUTO) == true && (nearest == null || nearest > 0f)
@@ -30,7 +39,7 @@ internal class FocusControl(private val main: Executor, private val message: (St
     private var automatic = false
     private val timeout = Runnable { if (state?.locked == false) failed() }
 
-    fun lock(camera: Camera, point: MeteringPoint, x: Float, y: Float) {
+    fun lock(camera: Camera, point: MeteringPoint, x: Float, y: Float, rotation: Int = 0) {
         if (state != null) return
         val action = focusLockAction(point)
         // A combined AF/AE action may be accepted on a fixed-focus camera for AE alone.
@@ -41,7 +50,7 @@ internal class FocusControl(private val main: Executor, private val message: (St
         automatic = false
         val control = camera.cameraControl
         active = control
-        val pending = FocusLock(x, y, false)
+        val pending = FocusLock(x, y, false, rotation)
         state = pending
         val future = try {
             control.startFocusAndMetering(action)

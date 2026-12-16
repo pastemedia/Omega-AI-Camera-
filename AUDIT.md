@@ -1,3 +1,24 @@
+# Luma 3.10 orientation audit
+
+The app follows Android’s screen rotation setting. It supports portrait and both landscape directions. The change removes the portrait restriction in 3.9. The following checks cover the Android 10+ debug build.
+
+## What changes when you turn the phone
+
+- The activity handles orientation changes in place. The same preview stays attached while the layout moves the shutter and mode selector to the right in landscape. Photo keeps a 4:3 frame and video a 16:9 frame, with the axes swapped in portrait.
+- The preview and analysis streams follow display rotation, including a half turn without a change in screen dimensions. Each burst and recording keeps its own starting orientation. Stale face and motion samples are discarded. A locked focus point is mapped from normalized coordinates into the new frame.
+- The face detector receives a 360 × 480 or 480 × 360 image. The scene models retain their 72 × 96 input grid. The fallback thumbnail path applies the preview texture transform.
+- In landscape the editor puts the preview beside its controls. Photo review keeps the same zoom and clamps the centre to the newly visible area.
+
+## Verification
+
+All 220 automated tests in 41 suites passed with no skips. Android lint reported no issues. The APK signature matches the 3.9 evaluation build. All 16 app assets match the source. The 25 offline decision examples passed the viewer checks.
+
+Robolectric tests cover 852 × 393 and 568 × 320 dp landscape layouts, portrait regression cases, resizing a running view, focus lock, zoom, exposure and a timer across turns. The CameraX tests check target rotations on preview, analysis, still capture and a pending recorder. The [sample landscape](https://images.unsplash.com/photo-1470770841072-f978cf4d019e?w=1200&q=88) in the UI renders stands in for camera input.
+
+No physical camera or live encoder was available. Verify front and rear camera framing, face alignment, recording continuity and saved photo and video orientation on hardware. See the [device checklist](README.md#physical-device-checklist).
+
+---
+
 # Luma 3.9 camera audit
 
 Reviewed the Android camera against version 3.8, commit `c52dbe2`. This update changes camera control, saving and interface behavior. It keeps the existing on-device models and processing defaults.

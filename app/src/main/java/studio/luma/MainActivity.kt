@@ -3,6 +3,7 @@ package studio.luma
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.hardware.display.DisplayManager
 import android.net.Uri
 import android.os.Bundle
 import android.provider.Settings
@@ -84,42 +85,79 @@ class MainActivity: ComponentActivity() {
         if (!granted) {
             val openSettings = attempted && !shouldShowRequestPermissionRationale(permission)
             BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding()) {
-                Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).heightIn(min=maxHeight)
-                    .padding(horizontal=28.dp,vertical=20.dp), verticalArrangement=Arrangement.SpaceBetween,
-                    horizontalAlignment=Alignment.CenterHorizontally) {
-                    Spacer(Modifier.height(2.dp))
-                    Column(Modifier.widthIn(max=360.dp), horizontalAlignment=Alignment.CenterHorizontally) {
-                        Box(Modifier.size(172.dp).background(Brush.radialGradient(
+                val wide = maxWidth >= 460.dp && maxWidth > maxHeight
+                val page = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).heightIn(min=maxHeight)
+                    .padding(horizontal=28.dp,vertical=if (wide) 10.dp else 20.dp)
+                val brand: @Composable () -> Unit = {
+                    Column(horizontalAlignment=Alignment.CenterHorizontally) {
+                        Box(Modifier.size(if (wide) 126.dp else 172.dp).background(Brush.radialGradient(
                             listOf(Color(0x35ffcc00),Color.Transparent))),contentAlignment=Alignment.Center) {
                             Image(androidx.compose.ui.res.painterResource(R.drawable.lens),null,
-                                Modifier.size(104.dp).clip(RoundedCornerShape(26.dp)))
+                                Modifier.size(if (wide) 84.dp else 104.dp).clip(RoundedCornerShape(26.dp)))
                         }
-                        Text("Luma",fontSize=40.sp,fontWeight=FontWeight.Bold,letterSpacing=(-1).sp)
+                        Text("Luma",fontSize=if (wide) 32.sp else 40.sp,fontWeight=FontWeight.Bold,letterSpacing=(-1).sp)
                         Text(androidx.compose.ui.res.stringResource(R.string.company),
                             color = gold, fontSize=14.sp, textAlign = TextAlign.Center)
-                        Text("Allow camera access for photos and video. Processing stays on your phone. The microphone is optional.",
-                            Modifier.padding(top=24.dp,bottom=32.dp),color=Color(0xffc5c5c9),
-                            fontSize=16.sp,lineHeight=23.sp,textAlign=TextAlign.Center)
                     }
-                    Column(Modifier.widthIn(max=420.dp),horizontalAlignment=Alignment.CenterHorizontally) {
-                        Button(onClick={
-                            if (openSettings)
-                                startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,Uri.parse("package:$packageName")))
-                            else request.launch(permission)
-                        }, modifier=Modifier.fillMaxWidth().heightIn(min=54.dp)) {
-                            Text(if (openSettings) "Open settings" else "Allow camera",fontSize=17.sp,fontWeight=FontWeight.SemiBold)
+                }
+                val message: @Composable () -> Unit = {
+                    Text("Allow camera access for photos and video. Processing stays on your phone. The microphone is optional.",
+                        if (wide) Modifier.padding(bottom=16.dp) else Modifier.padding(top=24.dp,bottom=32.dp),
+                        color=Color(0xffc5c5c9),fontSize=16.sp,lineHeight=23.sp,textAlign=TextAlign.Center)
+                }
+                val actions: @Composable () -> Unit = {
+                    Button(onClick={
+                        if (openSettings)
+                            startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,Uri.parse("package:$packageName")))
+                        else request.launch(permission)
+                    }, modifier=Modifier.fillMaxWidth().heightIn(min=54.dp)) {
+                        Text(if (openSettings) "Open settings" else "Allow camera",fontSize=17.sp,fontWeight=FontWeight.SemiBold)
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    AboutButton()
+                }
+                if (wide) {
+                    Row(page, verticalAlignment=Alignment.CenterVertically, horizontalArrangement=Arrangement.Center) {
+                        Box(Modifier.weight(1f, fill=false).widthIn(max=280.dp)) { brand() }
+                        Spacer(Modifier.width(24.dp))
+                        Column(Modifier.weight(1.5f, fill=false).widthIn(max=420.dp),
+                            horizontalAlignment=Alignment.CenterHorizontally) { message(); actions() }
+                    }
+                } else {
+                    Column(page, verticalArrangement=Arrangement.SpaceBetween, horizontalAlignment=Alignment.CenterHorizontally) {
+                        Spacer(Modifier.height(2.dp))
+                        Column(Modifier.widthIn(max=360.dp), horizontalAlignment=Alignment.CenterHorizontally) {
+                            brand()
+                            message()
                         }
-                        Spacer(Modifier.height(8.dp))
-                        AboutButton()
+                        Column(Modifier.widthIn(max=420.dp),horizontalAlignment=Alignment.CenterHorizontally) { actions() }
                     }
                 }
             }
             return
         }
         val lens = remember { Lens(this).apply { restoreCameraSettings() } }
-        var rotation by remember { mutableIntStateOf(android.view.Surface.ROTATION_0) }
+        // The preview follows the display. The shutter also follows the physical
+        // device when Android's rotation lock keeps the UI in one orientation.
+        var rotation by remember { mutableIntStateOf(lens.displayRotation) }
         var level by remember { mutableFloatStateOf(0f) }
         DisposableEffect(lens) {
+            val displays = getSystemService(DisplayManager::class.java)
+            fun refreshDisplay() {
+                val current = window.decorView.display?.rotation ?: return
+                if (current != lens.displayRotation) {
+                    rotation = current
+                    lens.rotatePreview(current)
+                }
+            }
+            // A 180° turn can leave the screen dimensions and configuration unchanged.
+            val listener = object : DisplayManager.DisplayListener {
+                override fun onDisplayChanged(displayId: Int) = refreshDisplay()
+                override fun onDisplayAdded(displayId: Int) = Unit
+                override fun onDisplayRemoved(displayId: Int) = Unit
+            }
+            displays?.registerDisplayListener(listener, null)
+            refreshDisplay()
             lens.open()
             val observer = LifecycleEventObserver { _, event ->
                 if (event == Lifecycle.Event.ON_PAUSE) {
@@ -127,6 +165,7 @@ class MainActivity: ComponentActivity() {
                     lens.pauseCamera()
                 }
                 if (event == Lifecycle.Event.ON_RESUME) {
+                    refreshDisplay()
                     lens.syncControls()
                     if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED)
                         lens.video.audio = false
@@ -135,6 +174,7 @@ class MainActivity: ComponentActivity() {
             lifecycle.addObserver(observer)
             window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             onDispose {
+                displays?.unregisterDisplayListener(listener)
                 lifecycle.removeObserver(observer)
                 lens.close()
                 window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)

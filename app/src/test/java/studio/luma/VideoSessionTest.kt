@@ -7,6 +7,8 @@ import android.provider.MediaStore.Video.Media
 import android.util.Range
 import android.view.Surface
 import androidx.camera.core.CameraInfo
+import androidx.camera.core.ImageAnalysis
+import androidx.camera.core.ImageCapture
 import androidx.camera.core.Preview
 import androidx.camera.video.VideoRecordEvent.Finalize
 import java.lang.reflect.Proxy
@@ -139,6 +141,18 @@ class VideoSessionTest {
         assertNull(video.latest)
     }
 
+    @Test fun quarterAndHalfTurnsRotateTheFinderWithoutReorientingACapture() {
+        val preview = Preview.Builder().setTargetRotation(Surface.ROTATION_0).build()
+        val analysis = ImageAnalysis.Builder().setTargetRotation(Surface.ROTATION_0).build()
+        val image = ImageCapture.Builder().setTargetRotation(Surface.ROTATION_90).build()
+        for (rotation in listOf(Surface.ROTATION_90, Surface.ROTATION_270, Surface.ROTATION_180, Surface.ROTATION_0)) {
+            rotatePreviewStreams(arrayOf(preview, analysis, image), rotation)
+            assertEquals(rotation, preview.targetRotation)
+            assertEquals(rotation, analysis.targetRotation)
+            assertEquals(Surface.ROTATION_90, image.targetRotation)
+        }
+    }
+
     @Test fun interruptedStartupWaitsForCameraXFinalizeBeforeSwitching() {
         val messages = mutableListOf<String>()
         val video = VideoSession(Robolectric.buildActivity(MainActivity::class.java).get()) { messages.add(it) }
@@ -155,6 +169,9 @@ class VideoSessionTest {
         assertFalse(video.audio)
         assertTrue(messages.single().contains("Microphone"))
         video.toggle(Surface.ROTATION_270)
+        val preview = Preview.Builder().setTargetRotation(Surface.ROTATION_270).build()
+        rotatePreviewStreams(arrayOf(preview, capture), Surface.ROTATION_0)
+        assertEquals(Surface.ROTATION_0, preview.targetRotation)
         assertEquals(Surface.ROTATION_270, capture.targetRotation)
         assertTrue(video.active)
         assertTrue(video.starting)

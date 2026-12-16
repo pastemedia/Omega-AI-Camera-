@@ -103,14 +103,22 @@ internal fun ActionIcon(label: String, enabled: Boolean, action: () -> Unit, con
 }
 
 @Composable
+private fun ToolGroup(vertical: Boolean, modifier: Modifier, content: @Composable () -> Unit) {
+    if (vertical) Column(modifier) { content() } else Row(modifier) { content() }
+}
+
+@Composable
 internal fun CameraBar(
     lens: Lens, enabled: Boolean, counting: Boolean, timer: Int, onTimer: () -> Unit,
-    onStyle: () -> Unit, onSettings: () -> Unit, onPortrait: () -> Unit, blurOpen: Boolean
+    onStyle: () -> Unit, onSettings: () -> Unit, onPortrait: () -> Unit, blurOpen: Boolean, vertical: Boolean
 ) {
     val flashAllowed = enabled && lens.camera?.cameraInfo?.hasFlashUnit() == true &&
         !lens.deviceProcessing && (lens.mode == Mode.AUTO || lens.mode == Mode.PORTRAIT)
-    Box(Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 10.dp), contentAlignment = Alignment.Center) {
-        Row(Modifier.align(Alignment.CenterStart)) {
+    val bar = if (vertical) Modifier.width(64.dp).fillMaxHeight()
+        .verticalScroll(rememberScrollState()).heightIn(min=248.dp).padding(vertical = 4.dp)
+        else Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 10.dp)
+    Box(bar, contentAlignment = Alignment.Center) {
+        ToolGroup(vertical, Modifier.align(if (vertical) Alignment.TopCenter else Alignment.CenterStart)) {
             ActionIcon(if (lens.flash) "Flash on" else "Flash off",flashAllowed,{ lens.flash = !lens.flash }) {
                 Glyph(CameraIcon.FLASH,if(lens.flash) gold else Color.White,lens.flash)
             }
@@ -124,10 +132,12 @@ internal fun CameraBar(
                 Glyph(CameraIcon.IRIS,if (blurOpen) gold else Color.White)
             }
         } else {
-            Text("LUMA", fontSize=13.sp, letterSpacing=3.sp, fontWeight=FontWeight.SemiBold, maxLines=1,
+            val size = if (vertical) with(LocalDensity.current) { 11.dp.toSp() } else 13.sp
+            Text("LUMA", fontSize=size, letterSpacing=if (vertical) 2.sp else 3.sp,
+                fontWeight=FontWeight.SemiBold, maxLines=1,
                 color = Color.White, modifier=Modifier.widthIn(max=88.dp))
         }
-        Row(Modifier.align(Alignment.CenterEnd)) {
+        ToolGroup(vertical, Modifier.align(if (vertical) Alignment.BottomCenter else Alignment.CenterEnd)) {
             if (lens.mode != Mode.PRO) {
                 val look = lens.look
                 val selected = lens.enhance && (look.hasFilter || look.hasBalance || look.hasRetouch ||
@@ -159,6 +169,27 @@ internal fun ModeStrip(mode: Mode, enabled: Boolean, select: (Mode) -> Unit) {
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val gap = ((maxWidth - 240.dp) / 10f / LocalDensity.current.fontScale).coerceIn(7.dp,13.dp)
         ModeLabels(mode,enabled,select,gap)
+    }
+}
+
+/** Keep the labels upright and within reach of the shutter on a wide display. */
+@Composable
+internal fun ModeRail(mode: Mode, enabled: Boolean, select: (Mode) -> Unit) {
+    val density = LocalDensity.current
+    val width = (86.dp * density.fontScale).coerceIn(86.dp, 108.dp)
+    val labelSize = with(density) { minOf(12f, (width * .15f).toSp().value).sp }
+    Box(Modifier.width(width).fillMaxHeight(), contentAlignment = Alignment.Center) {
+        Column(Modifier.verticalScroll(rememberScrollState()).semantics { isTraversalGroup = true }) {
+            Mode.entries.forEach { next ->
+                val selected = mode == next
+                Box(Modifier.fillMaxWidth().height(48.dp)
+                    .selectable(selected, enabled, role = Role.Tab) { if (!selected) select(next) },
+                    contentAlignment = Alignment.Center) {
+                    Text(next.caption, color = if (selected) gold else Color.White,
+                        fontSize = labelSize, letterSpacing = .7.sp, maxLines = 1, fontWeight = FontWeight.SemiBold)
+                }
+            }
+        }
     }
 }
 
@@ -209,7 +240,7 @@ private fun ModeLabels(mode: Mode, enabled: Boolean, select: (Mode) -> Unit, gap
 
 @Composable
 internal fun CaptureRow(
-    lens: Lens, ready: Boolean, canSelect: Boolean, counting: Boolean, compact: Boolean, onReview: () -> Unit,
+    lens: Lens, ready: Boolean, canSelect: Boolean, counting: Boolean, compact: Boolean, vertical: Boolean, onReview: () -> Unit,
     trigger: () -> Unit, flip: () -> Unit
 ) {
     val press = remember { MutableInteractionSource() }
@@ -219,8 +250,11 @@ internal fun CaptureRow(
     val video = lens.mode == Mode.VIDEO
     val recording = video && lens.video.active
     val saving = video && lens.video.stopping
-    Box(Modifier.fillMaxWidth().height(if (compact) 88.dp else 100.dp).padding(horizontal=27.dp), contentAlignment=Alignment.Center) {
-        if (!recording) Box(Modifier.align(Alignment.CenterStart)) {
+    val bar = if (vertical) Modifier.width(if (compact) 90.dp else 108.dp).fillMaxHeight()
+        .padding(vertical = if (compact) 8.dp else 22.dp)
+        else Modifier.fillMaxWidth().height(if (compact) 88.dp else 100.dp).padding(horizontal=27.dp)
+    Box(bar, contentAlignment=Alignment.Center) {
+        if (!recording) Box(Modifier.align(if (vertical) Alignment.BottomCenter else Alignment.CenterStart)) {
             if (video) {
                 val clip = lens.video.latest
                 MediaThumbnail(clip, true, !lens.busy) {
@@ -249,7 +283,8 @@ internal fun CaptureRow(
                 else -> Box(Modifier.size(66.dp).scale(shrink).background(if(ready) Color.White else Color.DarkGray,CircleShape))
             }
         }
-        if (!recording) Box(Modifier.align(Alignment.CenterEnd).size(52.dp).background(Color(0xff282829),CircleShape),
+        if (!recording) Box(Modifier.align(if (vertical) Alignment.TopCenter else Alignment.CenterEnd)
+            .size(52.dp).background(Color(0xff282829),CircleShape),
             contentAlignment=Alignment.Center) {
             ActionIcon("Switch camera",canSelect && lens.flipAvailable,flip) {
                 Glyph(CameraIcon.FLIP, modifier = Modifier.size(31.dp).rotate(rotation))

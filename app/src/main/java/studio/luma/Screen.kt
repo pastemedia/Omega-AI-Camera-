@@ -182,56 +182,73 @@ fun CameraScreen(
         l.bind(mode)
     }
     BoxWithConstraints(Modifier.fillMaxSize().background(Color.Black).safeDrawingPadding()) {
-        // Overlay the controls on the taller video frame to keep its full field of view.
-        val aspect = if (video) 9f/16f else 3f/4f
+        val wide = maxWidth > maxHeight
+        val ratio = if (video) 16f / 9f else 4f / 3f
+        val aspect = if (wide) ratio else 1f / ratio
         val surplus = maxHeight - maxWidth / aspect - if (video) 110.dp else 216.dp
-        val edge = (surplus / 3f).coerceIn(0.dp,36.dp)
-        val compact = surplus < (-16).dp
-        Column(Modifier.fillMaxSize().then(if (overlay != null) Modifier.clearAndSetSemantics { } else Modifier),
-            horizontalAlignment=Alignment.CenterHorizontally) {
-            Spacer(Modifier.height(edge))
-            if (!video) CameraBar(l,ready,countdown,timer, {
+        val edge = if (wide) 0.dp else (surplus / 3f).coerceIn(0.dp,36.dp)
+        val compact = if (wide) maxHeight < 330.dp || maxWidth < 660.dp else surplus < (-16).dp
+        val tools: @Composable () -> Unit = {
+            CameraBar(l,ready,countdown,timer, {
                 timer = when(timer) { 0 -> 3; 3 -> 10; else -> 0 }
                 haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
             }, { overlay=Overlay.LOOKS }, { if(!countdown) overlay=Overlay.SETTINGS },
-                { blurOpen=!blurOpen },blurOpen)
-            Box(Modifier.fillMaxWidth().weight(1f),contentAlignment=Alignment.Center) {
-                Box(Modifier.aspectRatio(aspect).clipToBounds().background(Color(0xff0d0d0e))) {
-                    viewfinder()
-                    if (cam != null) {
-                        FinderOverlay(l, guides, level, ready, blurOpen, left, ::select)
-                    } else if(failure == null) {
-                        CircularProgressIndicator(Modifier.align(Alignment.Center), color=Color.White, strokeWidth=2.dp)
-                    } else {
-                        Column(Modifier.align(Alignment.Center),horizontalAlignment=Alignment.CenterHorizontally) {
-                            Text(failure.message)
-                            if (failure == CameraFailure.STREAM)
-                                Text(if (l.flipAvailable) "Try another mode or lens" else "Try another mode",
-                                    color=Color.LightGray, fontSize=14.sp)
-                            TextButton(onClick=l::open, enabled=available) { Text("Try again",color=gold) }
-                        }
-                    }
-                }
-                if (video) {
-                    Box(Modifier.align(Alignment.TopCenter)) {
-                        VideoBar(l,ready) { if (!l.video.active) overlay=Overlay.SETTINGS }
-                    }
-                    if (!l.video.active) {
-                        Box(Modifier.align(Alignment.BottomCenter).background(Color.Black.copy(.35f))) {
-                            ModeStrip(l.mode,canSelect,::select)
-                        }
-                    }
-                }
-            }
-            if (!video) ModeStrip(l.mode,canSelect,::select)
-            CaptureRow(l,ready,canSelect,countdown,compact,{ overlay=Overlay.REVIEW },trigger) {
+                { blurOpen=!blurOpen },blurOpen,vertical=wide)
+        }
+        val capture: @Composable () -> Unit = {
+            CaptureRow(l,ready,canSelect,countdown,compact,wide,{ overlay=Overlay.REVIEW },trigger) {
                 if (!l.video.active && !l.busy) {
                     haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                     l.front=!l.front
                     l.bind()
                 }
             }
-            Spacer(Modifier.height(if(compact) 4.dp else edge + 10.dp))
+        }
+        Column(Modifier.fillMaxSize().then(if (overlay != null) Modifier.clearAndSetSemantics { } else Modifier),
+            horizontalAlignment=Alignment.CenterHorizontally) {
+            Spacer(Modifier.height(edge))
+            if (!wide && !video) tools()
+            // Keep the same AndroidView attached throughout rotation, including during a take.
+            Row(Modifier.weight(1f).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                if (wide && !video) tools()
+                Box(Modifier.fillMaxHeight().weight(1f),contentAlignment=Alignment.Center) {
+                    Box(Modifier.aspectRatio(aspect).clipToBounds().background(Color(0xff0d0d0e))) {
+                        viewfinder()
+                        if (cam != null) {
+                            FinderOverlay(l, guides, level, ready, blurOpen, left, wide, ::select)
+                        } else if(failure == null) {
+                            CircularProgressIndicator(Modifier.align(Alignment.Center), color=Color.White, strokeWidth=2.dp)
+                        } else {
+                            Column(Modifier.align(Alignment.Center),horizontalAlignment=Alignment.CenterHorizontally) {
+                                Text(failure.message)
+                                if (failure == CameraFailure.STREAM)
+                                    Text(if (l.flipAvailable) "Try another mode or lens" else "Try another mode",
+                                        color=Color.LightGray, fontSize=14.sp)
+                                TextButton(onClick=l::open, enabled=available) { Text("Try again",color=gold) }
+                            }
+                        }
+                    }
+                    if (video) {
+                        Box(Modifier.align(Alignment.TopCenter)) {
+                            VideoBar(l,ready) { if (!l.video.active) overlay=Overlay.SETTINGS }
+                        }
+                        if (!wide && !l.video.active) {
+                            Box(Modifier.align(Alignment.BottomCenter).background(Color.Black.copy(.35f))) {
+                                ModeStrip(l.mode,canSelect,::select)
+                            }
+                        }
+                    }
+                }
+                if (wide) {
+                    if (!l.video.active) ModeRail(l.mode,canSelect,::select)
+                    capture()
+                }
+            }
+            if (!wide) {
+                if (!video) ModeStrip(l.mode,canSelect,::select)
+                capture()
+                Spacer(Modifier.height(if(compact) 4.dp else edge + 10.dp))
+            }
         }
         when (overlay) {
             Overlay.SETTINGS -> CameraSettings(l,guides) { overlay=null }
@@ -242,7 +259,9 @@ fun CameraScreen(
                 val snapshot = remember {
                     runCatching {
                         l.view.bitmap?.let { frame ->
-                            Bitmap.createScaledBitmap(frame,360,480,true).also {
+                            val scale = 480f / max(frame.width, frame.height)
+                            Bitmap.createScaledBitmap(frame, (frame.width * scale).roundToInt().coerceAtLeast(1),
+                                (frame.height * scale).roundToInt().coerceAtLeast(1),true).also {
                                 if (it !== frame) frame.recycle()
                             }
                         }
@@ -263,7 +282,7 @@ fun CameraScreen(
 @Composable
 private fun BoxScope.FinderOverlay(
     l: Lens, guides: GuidePrefs, level: Float, ready: Boolean, blurOpen: Boolean,
-    left: Int, select: (Mode) -> Unit
+    left: Int, wide: Boolean, select: (Mode) -> Unit
 ) {
     val cam = l.camera ?: return
     val exposure = cam.cameraInfo.exposureState
@@ -273,7 +292,7 @@ private fun BoxScope.FinderOverlay(
     val haptics = LocalHapticFeedback.current
     val lock = l.focusLock
     var tap by remember(cam, l.mode, l.distance) { mutableStateOf<Offset?>(null) }
-    LaunchedEffect(l.zoom) { tap = null }
+    LaunchedEffect(l.zoom, l.displayRotation, wide) { tap = null }
     var tick by remember(cam) { mutableIntStateOf(0) }
     var dragging by remember(cam) { mutableStateOf(false) }
     LaunchedEffect(tick, ready, dragging) {
@@ -325,7 +344,7 @@ private fun BoxScope.FinderOverlay(
             lockAt(Offset(l.view.width / 2f,l.view.height / 2f))
             true
         }
-    }.pointerInput(cam,ready,supportsEv,l.mode,l.distance) {
+    }.pointerInput(cam,ready,supportsEv,l.mode,l.distance,l.displayRotation,wide) {
         if (!ready) return@pointerInput
         var initial = 0
         finderGestures(
@@ -369,10 +388,10 @@ private fun BoxScope.FinderOverlay(
             listOf(plan.effect,evLabel.ifEmpty { hint }).filter(String::isNotEmpty).joinToString("  ·  ")
         }
     }
-    val point = lock?.let { Offset(it.x,it.y) } ?: tap
+    val point = lock?.position(l.displayRotation) ?: tap
     if (point != null) {
         FocusReticle(point, if (supportsEv) l.ev.toFloat() / max(1,max(limits.upper, -limits.lower)) else null,
-            locked = lock?.locked == true)
+            locked = lock?.locked == true, normalized = lock != null)
     }
     if (left == 0 && (status.isNotEmpty() || lock != null)) {
         val top = when {
@@ -381,9 +400,8 @@ private fun BoxScope.FinderOverlay(
             video -> 58.dp
             else -> 12.dp
         }
-        Column(Modifier.align(Alignment.TopCenter).padding(top=top),
-            horizontalAlignment=Alignment.CenterHorizontally) {
-            if (lock != null) FocusBadge(lock.locked,ready,l::unlockFocus)
+        val badges: @Composable () -> Unit = {
+            if (lock != null) FocusBadge(lock.locked, ready, compact=wide && status.isNotEmpty(), release=l::unlockFocus)
             if (status.isNotEmpty()) {
                 val reset = evLabel.isNotEmpty() && l.ev != 0 && ready && !dragging
                 val target = if (reset) Modifier.clip(CircleShape).clickable(
@@ -396,6 +414,10 @@ private fun BoxScope.FinderOverlay(
                 }
             }
         }
+        val placement = Modifier.align(Alignment.TopCenter).padding(top=top)
+        if (wide) Row(placement, verticalAlignment=Alignment.CenterVertically,
+            horizontalArrangement=Arrangement.spacedBy(8.dp)) { badges() }
+        else Column(placement, horizontalAlignment=Alignment.CenterHorizontally) { badges() }
     }
     if (left > 0) {
         Text(left.toString(), Modifier.align(Alignment.Center).semantics { liveRegion=LiveRegionMode.Polite },
@@ -403,7 +425,7 @@ private fun BoxScope.FinderOverlay(
     }
     Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth()
         .background(Brush.verticalGradient(listOf(Color.Transparent,Color.Black.copy(.42f))))
-        .padding(top=12.dp,bottom=if (video && !l.video.active) 60.dp else 10.dp),
+        .padding(top=12.dp,bottom=if (video && !wide && !l.video.active) 60.dp else 10.dp),
         horizontalAlignment=Alignment.CenterHorizontally) {
         if (l.mode==Mode.PRO && ready) Manual(l)
         if (l.mode==Mode.PORTRAIT && !l.deviceProcessing && blurOpen && ready) {
@@ -465,7 +487,7 @@ internal suspend fun PointerInputScope.finderGestures(
 }
 
 @Composable
-internal fun FocusBadge(locked: Boolean, enabled: Boolean, release: () -> Unit) {
+internal fun FocusBadge(locked: Boolean, enabled: Boolean, compact: Boolean = false, release: () -> Unit) {
     val color = if (locked) Color.Black else gold
     val action = if (locked) "Unlock focus" else "Cancel focus lock"
     Box(Modifier.heightIn(min=48.dp).semantics { liveRegion=LiveRegionMode.Polite }
@@ -478,20 +500,21 @@ internal fun FocusBadge(locked: Boolean, enabled: Boolean, release: () -> Unit) 
             else CircularProgressIndicator(Modifier.size(12.dp),color=color,strokeWidth=1.5.dp)
             Text(if (locked) "AF LOCK" else "Focusing…", color=color, fontSize=12.sp,
                 lineHeight=15.sp,fontWeight=FontWeight.Bold)
-            if (enabled) Text(if (locked) "Tap to unlock" else "Tap to cancel",
+            if (enabled && !compact) Text(if (locked) "Tap to unlock" else "Tap to cancel",
                 color=color.copy(alpha=.85f),fontSize=12.sp,lineHeight=15.sp)
         }
     }
 }
 
 @Composable
-private fun FocusReticle(point: Offset, exposure: Float?, locked: Boolean) {
+private fun FocusReticle(point: Offset, exposure: Float?, locked: Boolean, normalized: Boolean) {
     val entry = remember(point) { Animatable(1.24f) }
     LaunchedEffect(point,locked) { entry.animateTo(if (locked) .76f else 1f,tween(180)) }
     Canvas(Modifier.fillMaxSize()) {
         if (size.minDimension < 10f) return@Canvas
         val r = min(33.dp.toPx(), size.minDimension*.16f)*entry.value
-        val center = Offset(point.x.coerceIn(r+2,size.width-r-2),point.y.coerceIn(r+2,size.height-r-2))
+        val anchor = if (normalized) Offset(point.x * size.width, point.y * size.height) else point
+        val center = Offset(anchor.x.coerceIn(r+2,size.width-r-2),anchor.y.coerceIn(r+2,size.height-r-2))
         if (locked) drawRect(Color.Black.copy(.35f),center-Offset(r,r),Size(2*r,2*r),style=Stroke(2.5.dp.toPx()))
         drawRect(gold,center-Offset(r,r),Size(2*r,2*r),style=Stroke(1.dp.toPx()))
         if (exposure != null) {

@@ -20,6 +20,15 @@ import java.util.concurrent.Executors
 import kotlin.math.*
 
 private val worker = Executors.newSingleThreadExecutor()
+
+// ImageCapture and VideoCapture keep the target chosen at shutter time.
+internal fun rotatePreviewStreams(streams: Array<out UseCase>, rotation: Int) {
+    for (stream in streams) when (stream) {
+        is Preview -> stream.targetRotation = rotation
+        is ImageAnalysis -> stream.targetRotation = rotation
+    }
+}
+
 internal enum class CameraFailure(val message: String) {
     UNAVAILABLE("Camera unavailable"),
     STREAM("Unable to start this camera")
@@ -35,6 +44,8 @@ class Lens(val activity: MainActivity) {
     private val detector = lazy { FaceDetection.getClient(FaceDetectorOptions.Builder().build()) }
     private var sampler: PreviewSampler? = null
     private var bound = emptyArray<UseCase>()
+    internal var displayRotation by mutableIntStateOf(activity.window.decorView.display?.rotation ?: android.view.Surface.ROTATION_0)
+        private set
     private var session = 0
     private var sampleGeneration = 0
     private var previousFocus: RectF? = null
@@ -179,6 +190,16 @@ class Lens(val activity: MainActivity) {
         if (!analysisPaused && canCapture() && photoMotion != null) shake.start() else shake.stop()
     }
 
+    // Rotate the live stream without unbinding the camera, interrupting a burst
+    // or changing the orientation chosen at the beginning of a video.
+    internal fun rotatePreview(rotation: Int) {
+        if (closed || rotation == displayRotation) return
+        displayRotation = rotation
+        stopAnalysis()
+        autofocus.resumeTracking()
+        rotatePreviewStreams(bound, rotation)
+    }
+
     internal fun pauseCamera() {
         analysisPaused = true
         cancelControlChanges()
@@ -281,6 +302,7 @@ class Lens(val activity: MainActivity) {
             releaseBinding()
             val selector = if (enabled) ext!!.getExtensionEnabledCameraSelector(base,kind) else base
             val builder = Preview.Builder().setTargetAspectRatio(AspectRatio.RATIO_4_3)
+                .setTargetRotation(displayRotation)
             val meter = if (withMotion)
                 MotionMeter().also { Camera2Interop.Extender(builder).setSessionCaptureCallback(it) }
                 else null
@@ -294,7 +316,10 @@ class Lens(val activity: MainActivity) {
                 }.build()
             val inputs = mutableListOf<UseCase>(preview, image)
             if (withAnalysis) {
-                sampler = PreviewSampler(front).also { inputs.add(it.useCase) }
+                sampler = PreviewSampler(front).also {
+                    it.useCase.targetRotation = displayRotation
+                    inputs.add(it.useCase)
+                }
             }
             bound = inputs.toTypedArray()
             val cam = p.bindToLifecycle(activity,selector,*bound)
@@ -386,6 +411,7 @@ class Lens(val activity: MainActivity) {
             releaseBinding()
             val info = p.getCameraInfo(selector)
             val preview = video.buildPreview(info, steady)
+            preview.targetRotation = displayRotation
             preview.setSurfaceProvider(view.surfaceProvider)
             val recorder = video.build(info, cinematic = grade != null, steady = steady)
             bound = arrayOf(preview, recorder)
@@ -570,7 +596,7 @@ class Lens(val activity: MainActivity) {
         if (x !in 0f..view.width.toFloat() || y !in 0f..view.height.toFloat() ||
             view.width == 0 || view.height == 0) return
         val point = view.meteringPointFactory.createPoint(x,y)
-        autofocus.lock(cam, point, x, y)
+        autofocus.lock(cam, point, x / view.width, y / view.height, displayRotation)
         if (focusLock != null) {
             reframeVideo()
             previousFocus = null
@@ -727,7 +753,7 @@ class Lens(val activity: MainActivity) {
         nextFace = now + 1600
         try {
             val frame = when {
-                sample.nv21 != null -> InputImage.fromByteArray(sample.nv21, FACE_WIDTH, FACE_HEIGHT,
+                sample.nv21 != null -> InputImage.fromByteArray(sample.nv21, sample.faceWidth, sample.faceHeight,
                     0, InputImage.IMAGE_FORMAT_NV21)
                 sample.bitmap != null -> InputImage.fromBitmap(sample.bitmap, 0)
                 else -> return
@@ -740,8 +766,8 @@ class Lens(val activity: MainActivity) {
                     delivered - now > 1000L) return@addOnCompleteListener
                 val box = if (task.isSuccessful) task.result.maxByOrNull { it.boundingBox.width() }?.boundingBox else null
                 face = box?.let {
-                    RectF(it.left.toFloat()/FACE_WIDTH, it.top.toFloat()/FACE_HEIGHT,
-                        it.right.toFloat()/FACE_WIDTH, it.bottom.toFloat()/FACE_HEIGHT)
+                    RectF(it.left.toFloat()/sample.faceWidth, it.top.toFloat()/sample.faceHeight,
+                        it.right.toFloat()/sample.faceWidth, it.bottom.toFloat()/sample.faceHeight)
                         .takeIf { r -> r.intersect(0f,0f,1f,1f) }
                 }
                 val currentFace = face

@@ -10,6 +10,7 @@ import androidx.camera.core.FocusMeteringAction
 import androidx.camera.core.FocusMeteringResult
 import androidx.camera.core.SurfaceOrientedMeteringPointFactory
 import androidx.concurrent.futures.CallbackToFutureAdapter
+import androidx.compose.ui.geometry.Offset
 import java.lang.reflect.Proxy
 import java.util.concurrent.TimeUnit
 import org.junit.Assert.*
@@ -80,9 +81,25 @@ class FocusControlTest {
     private val errors = mutableListOf<String>()
     private val focus = FocusControl({ it.run() }) { errors.add(it) }
     private val point = SurfaceOrientedMeteringPointFactory(640f, 480f).createPoint(173f, 255f)
-    private val waiting = FocusLock(173f, 255f, false)
+    private val waiting = FocusLock(173f / 640f, 255f / 480f, false)
     private fun lock(target: LensStub = lens) = focus.lock(target.camera, point, waiting.x, waiting.y)
     private fun advance(ms: Long) = shadowOf(Looper.getMainLooper()).idleFor(ms, TimeUnit.MILLISECONDS)
+
+    @Test fun anOffCenterLockFollowsBothLandscapeTurnsAndAFullRevolution() {
+        for (start in 0..3) {
+            focus.lock(lens.camera, point, .25f, .125f, start)
+            val pending = checkNotNull(focus.state)
+            assertEquals(Offset(.125f, .75f), pending.position((start + 1) % 4))
+            lens.reply(true)
+            val held = checkNotNull(focus.state)
+            assertTrue(held.locked)
+            assertEquals(Offset(.75f, .875f), held.position((start + 2) % 4))
+            assertEquals(Offset(.875f, .25f), held.position((start + 3) % 4))
+            assertEquals(Offset(.25f, .125f), held.position(start))
+            focus.reset()
+        }
+        assertEquals(4, lens.actions.size)
+    }
 
     @Test fun fixedFocusAndAeOnlyLensesCannotReportALock() {
         val modes = intArrayOf(CaptureRequest.CONTROL_AF_MODE_AUTO)
