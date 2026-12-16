@@ -25,6 +25,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
@@ -49,7 +50,11 @@ import kotlin.math.*
 
 @Composable
 fun LastPhoto(shot: Shot?, enabled: Boolean, onClick: () -> Unit) {
-    val uri = shot?.result
+    MediaThumbnail(shot?.result, false, enabled, onClick)
+}
+
+@Composable
+internal fun MediaThumbnail(uri: Uri?, video: Boolean, enabled: Boolean, onClick: () -> Unit) {
     val resolver = LocalContext.current.contentResolver
     var thumbnail by remember(uri) { mutableStateOf<ImageBitmap?>(null) }
     LaunchedEffect(uri) {
@@ -62,12 +67,20 @@ fun LastPhoto(shot: Shot?, enabled: Boolean, onClick: () -> Unit) {
         Modifier.size(50.dp).clip(frame).background(Color(0xff202022))
             .border(1.dp,Color.White.copy(alpha=.18f),frame)
             .clickable(enabled=enabled && uri!=null,role=Role.Button,onClick=onClick)
-            .semantics { contentDescription = if (uri == null) "No photos yet" else "Last photo" },
+            .semantics {
+                contentDescription = if (video) {
+                    if (uri == null) "No videos yet" else "Play last video"
+                } else if (uri == null) "No photos yet" else "Last photo"
+            },
         contentAlignment = Alignment.Center
     ) {
         val photo = thumbnail
         if (photo != null) Image(photo,null,Modifier.fillMaxSize(),contentScale=ContentScale.Crop)
-        else GalleryOutline()
+        if (video) {
+            Icon(Icons.Default.PlayArrow,null,
+                Modifier.size(28.dp).background(Color.Black.copy(.5f),CircleShape),
+                tint=if (uri == null) Color.Gray else Color.White)
+        } else if (photo == null) GalleryOutline()
     }
 }
 

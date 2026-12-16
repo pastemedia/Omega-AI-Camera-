@@ -1,0 +1,702 @@
+{
+  "augmented_sequences": 1992,
+  "bytes": 9076,
+  "dev": {
+    "autumn_park.hdr/altered": {
+      "improved": 24,
+      "static": [
+        9.12765,
+        8.18837,
+        0.72632
+      ],
+      "temporal": [
+        2.86748,
+        2.42967,
+        0.60275
+      ],
+      "windows": 24
+    },
+    "comfy_cafe.hdr/altered": {
+      "improved": 24,
+      "static": [
+        10.34921,
+        9.64258,
+        0.86048
+      ],
+      "temporal": [
+        3.42951,
+        2.89205,
+        0.68397
+      ],
+      "windows": 24
+    },
+    "evening_meadow.hdr/altered": {
+      "improved": 23,
+      "static": [
+        7.85068,
+        7.68852,
+        0.68388
+      ],
+      "temporal": [
+        2.83379,
+        2.45068,
+        0.5503
+      ],
+      "windows": 24
+    },
+    "hockenheim.ogv/altered": {
+      "improved": 3,
+      "static": [
+        10.23274,
+        8.43789,
+        0.7652
+      ],
+      "temporal": [
+        3.56707,
+        2.70661,
+        0.56007
+      ],
+      "windows": 3
+    },
+    "panorama/altered": {
+      "improved": 141,
+      "static": [
+        9.04008,
+        8.72383,
+        0.77918
+      ],
+      "temporal": [
+        3.15651,
+        2.72023,
+        0.63004
+      ],
+      "windows": 144
+    },
+    "panorama/balance": {
+      "improved": 45,
+      "static": [
+        4.40751,
+        4.34523,
+        0.38925
+      ],
+      "temporal": [
+        1.87424,
+        1.48215,
+        0.37355
+      ],
+      "windows": 48
+    },
+    "panorama/clean": {
+      "improved": 0,
+      "static": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "temporal": [
+        0.8131,
+        0.4265,
+        0.08659
+      ],
+      "windows": 48
+    },
+    "panorama/exposure": {
+      "improved": 48,
+      "static": [
+        11.17335,
+        10.6769,
+        0.95218
+      ],
+      "temporal": [
+        3.64265,
+        3.22324,
+        0.73711
+      ],
+      "windows": 48
+    },
+    "panorama/fast": {
+      "improved": 48,
+      "static": [
+        10.61361,
+        17.02548,
+        3.6693
+      ],
+      "temporal": [
+        5.52737,
+        7.25817,
+        2.87589
+      ],
+      "windows": 48
+    },
+    "panorama/mixed": {
+      "improved": 48,
+      "static": [
+        11.53938,
+        11.14936,
+        0.99612
+      ],
+      "temporal": [
+        3.95264,
+        3.45531,
+        0.77947
+      ],
+      "windows": 48
+    },
+    "rooftop_night.hdr/altered": {
+      "improved": 24,
+      "static": [
+        9.1603,
+        9.51099,
+        0.85686
+      ],
+      "temporal": [
+        2.70708,
+        2.69834,
+        0.664
+      ],
+      "windows": 24
+    },
+    "small_hangar_01.hdr/altered": {
+      "improved": 24,
+      "static": [
+        8.75429,
+        8.16493,
+        0.7207
+      ],
+      "temporal": [
+        3.4226,
+        2.77873,
+        0.59833
+      ],
+      "windows": 24
+    },
+    "studio_country_hall.hdr/altered": {
+      "improved": 22,
+      "static": [
+        8.99836,
+        9.1476,
+        0.82685
+      ],
+      "temporal": [
+        3.6786,
+        3.07194,
+        0.68091
+      ],
+      "windows": 24
+    },
+    "video/altered": {
+      "improved": 3,
+      "static": [
+        10.23274,
+        8.43789,
+        0.7652
+      ],
+      "temporal": [
+        3.56707,
+        2.70661,
+        0.56007
+      ],
+      "windows": 3
+    },
+    "video/balance": {
+      "improved": 1,
+      "static": [
+        5.15871,
+        5.06415,
+        0.46648
+      ],
+      "temporal": [
+        1.87957,
+        1.91,
+        0.37839
+      ],
+      "windows": 1
+    },
+    "video/clean": {
+      "improved": 0,
+      "static": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "temporal": [
+        0.00744,
+        0.0137,
+        0.00375
+      ],
+      "windows": 1
+    },
+    "video/exposure": {
+      "improved": 1,
+      "static": [
+        10.54068,
+        10.42138,
+        0.97138
+      ],
+      "temporal": [
+        2.41771,
+        2.31804,
+        0.65255
+      ],
+      "windows": 1
+    },
+    "video/fast": {
+      "improved": 1,
+      "static": [
+        9.1977,
+        10.97509,
+        3.89939
+      ],
+      "temporal": [
+        5.6158,
+        6.34794,
+        3.84088
+      ],
+      "windows": 1
+    },
+    "video/mixed": {
+      "improved": 1,
+      "static": [
+        14.99884,
+        9.82813,
+        0.85773
+      ],
+      "temporal": [
+        6.40395,
+        3.89178,
+        0.64928
+      ],
+      "windows": 1
+    }
+  },
+  "epochs": 57,
+  "examples": 69720,
+  "seed": 36001,
+  "sha256": "41b3d058290c7cda1133127fc179522d4e6a65c114b381e46cfa7272a89adda3",
+  "test": {
+    "brown_photostudio_02.hdr/altered": {
+      "improved": 24,
+      "static": [
+        8.72586,
+        8.74716,
+        0.78247
+      ],
+      "temporal": [
+        3.12813,
+        2.76262,
+        0.65611
+      ],
+      "windows": 24
+    },
+    "canary_wharf.hdr/altered": {
+      "improved": 24,
+      "static": [
+        9.16441,
+        9.2129,
+        0.81921
+      ],
+      "temporal": [
+        2.80997,
+        2.61063,
+        0.64689
+      ],
+      "windows": 24
+    },
+    "forster.webm/altered": {
+      "improved": 6,
+      "static": [
+        8.09465,
+        7.91005,
+        0.71064
+      ],
+      "temporal": [
+        3.74803,
+        3.13908,
+        0.61856
+      ],
+      "windows": 6
+    },
+    "goegap.hdr/altered": {
+      "improved": 24,
+      "static": [
+        9.44653,
+        9.52406,
+        0.85019
+      ],
+      "temporal": [
+        2.93761,
+        2.84889,
+        0.665
+      ],
+      "windows": 24
+    },
+    "hotel_room.hdr/altered": {
+      "improved": 24,
+      "static": [
+        7.72684,
+        8.21395,
+        0.74169
+      ],
+      "temporal": [
+        3.46006,
+        3.02332,
+        0.60403
+      ],
+      "windows": 24
+    },
+    "industrial_pipe_and_valve_01.hdr/altered": {
+      "improved": 24,
+      "static": [
+        9.01463,
+        8.10554,
+        0.71302
+      ],
+      "temporal": [
+        3.23745,
+        2.64733,
+        0.60351
+      ],
+      "windows": 24
+    },
+    "kolpino.ogv/altered": {
+      "improved": 18,
+      "static": [
+        8.85645,
+        8.34472,
+        0.74471
+      ],
+      "temporal": [
+        3.25045,
+        2.96552,
+        0.67332
+      ],
+      "windows": 18
+    },
+    "little_paris_eiffel_tower.hdr/altered": {
+      "improved": 24,
+      "static": [
+        8.6015,
+        9.01727,
+        0.81414
+      ],
+      "temporal": [
+        3.31293,
+        2.9878,
+        0.66299
+      ],
+      "windows": 24
+    },
+    "machine_shop_02.hdr/altered": {
+      "improved": 24,
+      "static": [
+        8.64926,
+        8.83795,
+        0.79747
+      ],
+      "temporal": [
+        3.1783,
+        2.91266,
+        0.66234
+      ],
+      "windows": 24
+    },
+    "metro_noord.hdr/altered": {
+      "improved": 24,
+      "static": [
+        9.2722,
+        9.16925,
+        0.82193
+      ],
+      "temporal": [
+        3.07322,
+        2.8879,
+        0.67087
+      ],
+      "windows": 24
+    },
+    "panorama/altered": {
+      "improved": 358,
+      "static": [
+        8.66485,
+        8.49744,
+        0.76039
+      ],
+      "temporal": [
+        3.04892,
+        2.68048,
+        0.62626
+      ],
+      "windows": 360
+    },
+    "panorama/balance": {
+      "improved": 118,
+      "static": [
+        4.61361,
+        4.59057,
+        0.41172
+      ],
+      "temporal": [
+        1.92293,
+        1.63922,
+        0.38544
+      ],
+      "windows": 120
+    },
+    "panorama/clean": {
+      "improved": 0,
+      "static": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "temporal": [
+        0.78111,
+        0.44747,
+        0.09651
+      ],
+      "windows": 120
+    },
+    "panorama/exposure": {
+      "improved": 120,
+      "static": [
+        10.32011,
+        9.96703,
+        0.89161
+      ],
+      "temporal": [
+        3.34833,
+        3.00362,
+        0.72363
+      ],
+      "windows": 120
+    },
+    "panorama/fast": {
+      "improved": 120,
+      "static": [
+        11.49232,
+        18.70555,
+        3.88513
+      ],
+      "temporal": [
+        5.97483,
+        8.16418,
+        2.98247
+      ],
+      "windows": 120
+    },
+    "panorama/mixed": {
+      "improved": 120,
+      "static": [
+        11.06082,
+        10.93473,
+        0.97785
+      ],
+      "temporal": [
+        3.87549,
+        3.3986,
+        0.76971
+      ],
+      "windows": 120
+    },
+    "pine_attic.hdr/altered": {
+      "improved": 24,
+      "static": [
+        8.01492,
+        7.92217,
+        0.70541
+      ],
+      "temporal": [
+        2.89614,
+        2.40172,
+        0.58409
+      ],
+      "windows": 24
+    },
+    "reading_room.hdr/altered": {
+      "improved": 22,
+      "static": [
+        8.31838,
+        7.96899,
+        0.70846
+      ],
+      "temporal": [
+        3.74572,
+        2.87698,
+        0.6354
+      ],
+      "windows": 24
+    },
+    "royal_esplanade.hdr/altered": {
+      "improved": 24,
+      "static": [
+        8.55475,
+        8.83581,
+        0.79416
+      ],
+      "temporal": [
+        2.90258,
+        2.76477,
+        0.65099
+      ],
+      "windows": 24
+    },
+    "snowy_park_01.hdr/altered": {
+      "improved": 24,
+      "static": [
+        8.89867,
+        8.73607,
+        0.7782
+      ],
+      "temporal": [
+        2.70317,
+        2.50099,
+        0.62868
+      ],
+      "windows": 24
+    },
+    "spiaggia_di_mondello.hdr/altered": {
+      "improved": 24,
+      "static": [
+        8.16888,
+        7.24177,
+        0.64989
+      ],
+      "temporal": [
+        2.88143,
+        2.22967,
+        0.54749
+      ],
+      "windows": 24
+    },
+    "sunflowers.hdr/altered": {
+      "improved": 24,
+      "static": [
+        8.71028,
+        8.28051,
+        0.74215
+      ],
+      "temporal": [
+        2.68995,
+        2.41529,
+        0.59159
+      ],
+      "windows": 24
+    },
+    "sunset.webm/altered": {
+      "improved": 16,
+      "static": [
+        5.51365,
+        5.47517,
+        0.49311
+      ],
+      "temporal": [
+        3.18731,
+        2.58158,
+        0.48648
+      ],
+      "windows": 18
+    },
+    "video/altered": {
+      "improved": 40,
+      "static": [
+        7.31499,
+        7.05282,
+        0.63202
+      ],
+      "temporal": [
+        3.29447,
+        2.82577,
+        0.58542
+      ],
+      "windows": 42
+    },
+    "video/balance": {
+      "improved": 13,
+      "static": [
+        3.73448,
+        3.72385,
+        0.33665
+      ],
+      "temporal": [
+        2.17847,
+        1.82972,
+        0.38536
+      ],
+      "windows": 14
+    },
+    "video/clean": {
+      "improved": 0,
+      "static": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "temporal": [
+        1.43649,
+        1.11731,
+        0.20461
+      ],
+      "windows": 14
+    },
+    "video/exposure": {
+      "improved": 13,
+      "static": [
+        8.83436,
+        8.53419,
+        0.76161
+      ],
+      "temporal": [
+        3.61781,
+        3.19245,
+        0.67641
+      ],
+      "windows": 14
+    },
+    "video/fast": {
+      "improved": 14,
+      "static": [
+        8.91493,
+        15.92777,
+        2.71212
+      ],
+      "temporal": [
+        5.06478,
+        7.43895,
+        2.18676
+      ],
+      "windows": 14
+    },
+    "video/mixed": {
+      "improved": 14,
+      "static": [
+        9.37613,
+        8.90042,
+        0.79779
+      ],
+      "temporal": [
+        4.08713,
+        3.45513,
+        0.6945
+      ],
+      "windows": 14
+    },
+    "wide_street_01.hdr/altered": {
+      "improved": 24,
+      "static": [
+        8.70564,
+        7.64825,
+        0.68749
+      ],
+      "temporal": [
+        2.77712,
+        2.33666,
+        0.58394
+      ],
+      "windows": 24
+    }
+  },
+  "windows": {
+    "panorama": 264,
+    "video": 17
+  }
+}

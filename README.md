@@ -1,4 +1,4 @@
-# Luma AI Camera 3.5
+# Luma AI Camera 3.6
 
 | Credit | Details |
 | --- | --- |
@@ -6,13 +6,24 @@
 | Company | Omega Offset Printers |
 | Website | [omegaoffsetprinters.in](https://omegaoffsetprinters.in) |
 
-Luma is a still camera for Android 10 or newer. Open **About Luma** on the permission screen or in **Camera settings** to see the credits. Tapping the website opens your browser. Photos stay on the device unless you share them. Luma requires no account, has no internet permission and adds no watermark.
+Luma is a photo and video camera for Android 10 or newer. Open **About Luma** on the permission screen or in **Camera settings** to see the credits. Tapping the website opens your browser. Luma saves photos and videos on your device. Sound recording is optional. Luma requires no account, has no internet permission and adds no watermark.
 
 ## Install
 
-Open `Luma-3.5-debug.apk` on the phone and select **Install** or **Update**. If Android asks, allow installs from that file manager temporarily and disable the permission afterwards. This is a debug build for evaluation. Developers can also use `adb install -r Luma-3.5-debug.apk`. The package name is `studio.luma.camera`. Locally rebuilt APKs may use a different signing key.
+Open `Luma-3.6-debug.apk` on the phone and select **Install** or **Update**. If Android asks, allow installs from that file manager temporarily and disable the permission afterwards. This is a debug build for evaluation. Developers can also use `adb install -r Luma-3.6-debug.apk`. The package name is `studio.luma.camera`. Locally rebuilt APKs may use a different signing key.
 
-## New in version 3.5
+## Record video in version 3.6
+
+1. Tap **Video** beside **Photo**. **CINE** starts on when supported. It adds a soft film curve, slightly cooler shadows, warm highlights and learned smoothing of exposure and colour changes. The preview and saved clip use the same effect. Tap **CINE** to switch to **STD** for the phone’s usual SDR processing.
+2. Sound starts off. Tap the microphone before recording to opt in and grant microphone access. A crossed-out microphone means silent video.
+3. Tap the red button or press a volume key to start and stop. Check the time counter. During the take you can tap to focus, slide vertically for exposure or pinch to zoom. The model lets the camera settle after deliberate adjustments. Choose the lens, grade and audio before starting. Back or leaving the camera stops recording.
+4. Tap the play thumbnail to open your latest clip in an installed video player. Each take saves **one MP4** under **Movies/Luma**. The CINE look is baked into the recording. Choose STD if you want an ungraded source for editing later.
+
+Luma prefers 1080p and negotiates an available resolution. CINE requests fixed 24 fps and stabilization where advertised. The badges show camera requests. The camera can vary cadence and stabilization, and a compatibility retry uses automatic frame rate. Unsupported processing falls back to STD with a message. If processing fails during a take, check the interrupted clip before recording again. These modes produce SDR video. There is no log, RAW or HDR video output.
+
+The [video training report](training/video/README.md) covers the licensed source clips, synthetic camera errors, measured gains and limitations. The creative look is hand-tuned. A small on-device neural network estimates changes in brightness, colour and contrast over time. It can also react to intentional lighting changes. No footage leaves the phone for training.
+
+## Photo models from version 3.5
 
 Four small models add exposure advice, variable Auto HDR exposures, Auto balance and texture-aware face retouch. All run offline. Read the [training report](training/skills/README.md) for sources, measured gains, regressions, simulation limits and reproduction instructions.
 
@@ -93,7 +104,7 @@ Tap **Allow camera**, then swipe across the preview or tap a mode label. Tap a s
 - **Pro** exposes controls supported by the selected camera. Changing ISO or Time switches both to manual, initializing the other at ISO 100 or 1/100 s within the available ranges. Focus is in diopters, with zero representing infinity. WB selects camera presets. Reset restores automatic control. Tap-to-focus and EV depend on automatic focus and exposure.
 - **Pro RAW** is optional. Select Pro and tap the settings sliders. Enable **Save RAW + JPEG** on a compatible lens before adjusting manual controls. Changing the format resets those controls. Enable **Develop an extra JPEG from DNG** for a third file where the platform can decode the DNG within memory limits. Luma adjusts shadows and highlights on the decoded image. DNG decoding and the use of embedded previews depend on the phone. Development does not overwrite the original files.
 
-Use the zoom buttons or switch between front and rear cameras. Android chooses physical lenses or digital cropping. A zoom ratio does not guarantee optical zoom. The interface stays upright in portrait. Capture orientation follows the phone. The grid, level and histogram are in settings. Histogram and motion hints sample the preview. Video recording is outside this release.
+Use the zoom buttons or switch between front and rear cameras. Android chooses physical lenses or digital cropping. A zoom ratio does not guarantee optical zoom. The interface stays upright in portrait. Capture orientation follows the phone. The grid, level and histogram are in settings. Histogram and motion hints sample the preview.
 
 ## Review and share
 
@@ -130,3 +141,6 @@ Luma uses Kotlin, Jetpack Compose, CameraX, Camera2 interop, bundled ML Kit mode
 11. Compare all seven manual filters and Auto on steady scenes. Test the combined preview and Reset. Save an edit of a Pro JPEG with RAW enabled. Verify the original JPEG and DNG, the previous copy, the new copy, review notes and sharing.
 12. With device HDR off, try bright and dark scenes in Photo and keep EV at zero. Check that an exposure tip never moves the slider. Verify manual EV and tap priority, exposure limits, bracketing offsets and restoration of the original exposure after capture.
 13. Compare Auto balance at zero and several strengths on neutral charts, mixed light, deliberate colour casts and high- or low-key scenes. Check centre and corners, skin detail and channel clipping on the actual saved files.
+14. Compare CINE and STD on front and back lenses. Switch from manual Pro exposure to Video and verify automatic exposure and focus resume. Check portrait and landscape files, framing, rotation, stabilization crop, saved colours, audio sync, duration, presentation timestamps and dropped frames on several phones.
+15. Try denied and revoked microphone access, recording without sound, repeated stop, interruptions, low storage and playback. Confirm that no recording continues in the background. Test a long take for thermal throttling and encoder backpressure. Check that a failed Cinema effect returns to standard recording and that Photo mode still works.
+16. Record neutral charts, backlit faces, pans across mixed lighting, deliberate exposure changes, flickering light and fast movement. Inspect colour shifts, skin tones and clipped details in exported files. Compare matched takes with independent viewers before drawing conclusions about image quality.

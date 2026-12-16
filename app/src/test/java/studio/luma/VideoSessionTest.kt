@@ -1,0 +1,100 @@
+package studio.luma
+
+import android.Manifest
+import android.net.Uri
+import android.os.Looper
+import android.provider.MediaStore.Video.Media
+import android.util.Range
+import android.view.Surface
+import androidx.camera.core.CameraInfo
+import androidx.camera.video.VideoRecordEvent.Finalize
+import java.lang.reflect.Proxy
+import org.junit.Assert.*
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35])
+class VideoSessionTest {
+    @Test fun variableRangesDoNotImplyFixedCinemaCadence() {
+        val other = setOf(Range(15, 30), Range(24, 60), Range(15, 24), Range(30, 30))
+        assertNull(cinemaRate(emptySet()))
+        assertNull(cinemaRate(other))
+        assertEquals(Range(24, 24), cinemaRate(other + Range(24, 24)))
+    }
+
+    @Test fun clipsGoToTheVideoLibraryWithoutGeotagging() {
+        val output = movieOutput(RuntimeEnvironment.getApplication().contentResolver)
+        assertEquals(Media.EXTERNAL_CONTENT_URI, output.collectionUri)
+        assertEquals("Movies/Luma", output.contentValues.getAsString(Media.RELATIVE_PATH))
+        assertEquals("video/mp4", output.contentValues.getAsString(Media.MIME_TYPE))
+        assertTrue(output.contentValues.getAsString(Media.DISPLAY_NAME).endsWith(".mp4"))
+        assertNull(output.location)
+    }
+
+    @Test fun onlyNonemptyFinalizedClipsOrSalvageableInterruptionsEnterReview() {
+        val uri = Uri.parse("content://media/external/video/media/42")
+        for (error in listOf(Finalize.ERROR_NONE, Finalize.ERROR_INSUFFICIENT_STORAGE,
+                Finalize.ERROR_DURATION_LIMIT_REACHED, Finalize.ERROR_FILE_SIZE_LIMIT_REACHED,
+                Finalize.ERROR_SOURCE_INACTIVE)) {
+            assertTrue(reviewableMovie(error, uri, 256))
+            assertFalse(reviewableMovie(error, uri, 0))
+            assertFalse(reviewableMovie(error, Uri.EMPTY, 256))
+        }
+        assertFalse(reviewableMovie(Finalize.ERROR_NO_VALID_DATA, uri, 256))
+        assertFalse(reviewableMovie(Finalize.ERROR_ENCODING_FAILED, uri, 256))
+        assertFalse(reviewableMovie(Finalize.ERROR_RECORDER_ERROR, uri, 256))
+    }
+
+    @Test fun unboundSessionIsSilentAndIdleRendererFailureFallsBackOnce() {
+        val video = VideoSession(Robolectric.buildActivity(MainActivity::class.java).get()) { fail(it) }
+        assertFalse(video.audio)
+        video.toggle(0)
+        assertFalse(video.active)
+        video.graded = true
+        var retries = 0
+        video.stopThen {
+            assertFalse(video.graded)
+            retries++
+        }
+        video.stop()
+        video.reset()
+        assertEquals(1, retries)
+        assertFalse(video.stopping)
+        assertNull(video.latest)
+    }
+
+    @Test fun interruptedStartupWaitsForCameraXFinalizeBeforeSwitching() {
+        val messages = mutableListOf<String>()
+        val video = VideoSession(Robolectric.buildActivity(MainActivity::class.java).get()) { messages.add(it) }
+        val info = Proxy.newProxyInstance(CameraInfo::class.java.classLoader, arrayOf(CameraInfo::class.java)) {
+            _, method, _ -> error("Standard video unexpectedly queried ${method.name}")
+        } as CameraInfo
+        // A real CameraX recorder without a surface stays pending until stopped.
+        val capture = video.build(info, cinematic = false)
+        video.audio = true
+        shadowOf(RuntimeEnvironment.getApplication()).denyPermissions(Manifest.permission.RECORD_AUDIO)
+        video.toggle(Surface.ROTATION_90)
+        assertFalse(video.active)
+        assertFalse(video.audio)
+        assertTrue(messages.single().contains("Microphone"))
+        video.toggle(Surface.ROTATION_270)
+        assertEquals(Surface.ROTATION_270, capture.targetRotation)
+        assertTrue(video.active)
+        var retries = 0
+        video.stopThen { retries++ }
+        video.stop()
+        assertTrue(video.active && video.stopping)
+        assertEquals(0, retries)
+        shadowOf(Looper.getMainLooper()).idle()
+        assertFalse(video.active || video.stopping)
+        assertEquals(1, retries)
+        assertNull(video.latest)
+        assertTrue(messages.last().contains("too short"))
+    }
+}

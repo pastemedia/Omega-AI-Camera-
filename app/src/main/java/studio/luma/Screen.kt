@@ -129,15 +129,18 @@ fun CameraScreen(
     var left by remember { mutableIntStateOf(0) }
     var countdown by remember { mutableStateOf(false) }
     val cam = l.camera
-    val ready = active && cam != null && !l.busy && !countdown && overlay == null
+    val video = l.mode == Mode.VIDEO
+    val ready = active && cam != null && !l.busy && !l.video.stopping && !countdown && overlay == null
+    // An unsupported video stream must never strand the user in video mode.
+    val canSelect = !l.video.active && (ready || (video && active && l.error.isNotEmpty() && overlay == null))
     val haptics = LocalHapticFeedback.current
     val take by rememberUpdatedState(shoot)
     val trigger: () -> Unit = {
         when {
             countdown -> countdown = false
-            ready && !l.busy -> {
-                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                if (timer == 0) take() else countdown = true
+            ready && !l.busy && !l.video.stopping -> {
+                if (!video) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                if (video || timer == 0) take() else countdown = true
             }
         }
     }
@@ -147,8 +150,12 @@ fun CameraScreen(
         onDispose { l.activity.volumeShutter = null }
     }
     SideEffect { l.analysisPaused = !active || overlay != null }
-    BackHandler(enabled=countdown || blurOpen) {
-        if(countdown) countdown = false else blurOpen = false
+    BackHandler(enabled=countdown || blurOpen || l.video.active) {
+        when {
+            l.video.active -> l.video.stop()
+            countdown -> countdown = false
+            else -> blurOpen = false
+        }
     }
     LaunchedEffect(countdown, cam, active) {
         if (!countdown || cam == null || !active) {
@@ -165,25 +172,26 @@ fun CameraScreen(
         if (l.camera === cam && !l.busy) take()
     }
     fun select(mode: Mode) {
-        if (!ready || l.busy || mode == l.mode) return
+        if (!canSelect || l.busy || l.video.active || mode == l.mode) return
         haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
         l.bind(mode)
     }
     BoxWithConstraints(Modifier.fillMaxSize().background(Color.Black).safeDrawingPadding()) {
-        // Balance the two control areas around the uncropped 4:3 preview.
-        val surplus = maxHeight - maxWidth * (4f/3f) - 216.dp
+        // Overlay the controls on the taller video frame to keep its full field of view.
+        val aspect = if (video) 9f/16f else 3f/4f
+        val surplus = maxHeight - maxWidth / aspect - if (video) 110.dp else 216.dp
         val edge = (surplus / 3f).coerceIn(0.dp,36.dp)
         val compact = surplus < (-16).dp
         Column(Modifier.fillMaxSize().then(if (overlay != null) Modifier.clearAndSetSemantics { } else Modifier),
             horizontalAlignment=Alignment.CenterHorizontally) {
             Spacer(Modifier.height(edge))
-            CameraBar(l,ready,countdown,timer, {
+            if (!video) CameraBar(l,ready,countdown,timer, {
                 timer = when(timer) { 0 -> 3; 3 -> 10; else -> 0 }
                 haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
             }, { overlay=Overlay.LOOKS }, { if(!countdown) overlay=Overlay.SETTINGS },
                 { blurOpen=!blurOpen },blurOpen)
             Box(Modifier.fillMaxWidth().weight(1f),contentAlignment=Alignment.Center) {
-                Box(Modifier.aspectRatio(3f/4f).clipToBounds().background(Color(0xff0d0d0e))) {
+                Box(Modifier.aspectRatio(aspect).clipToBounds().background(Color(0xff0d0d0e))) {
                     viewfinder()
                     if (cam != null) {
                         FinderOverlay(l, guides, level, ready, blurOpen, left, ::select)
@@ -196,12 +204,24 @@ fun CameraScreen(
                         }
                     }
                 }
+                if (video) {
+                    Box(Modifier.align(Alignment.TopCenter)) {
+                        VideoBar(l,ready) { if (!l.video.active) overlay=Overlay.SETTINGS }
+                    }
+                    if (!l.video.active) {
+                        Box(Modifier.align(Alignment.BottomCenter).background(Color.Black.copy(.35f))) {
+                            ModeStrip(l.mode,canSelect,::select)
+                        }
+                    }
+                }
             }
-            ModeStrip(l.mode,ready,::select)
+            if (!video) ModeStrip(l.mode,canSelect,::select)
             CaptureRow(l,ready,countdown,compact,{ overlay=Overlay.REVIEW },trigger) {
-                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                l.front=!l.front
-                l.bind()
+                if (!l.video.active && !l.busy) {
+                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    l.front=!l.front
+                    l.bind()
+                }
             }
             Spacer(Modifier.height(if(compact) 4.dp else edge + 10.dp))
         }
@@ -251,6 +271,7 @@ private fun BoxScope.FinderOverlay(
     fun adjust(index: Int) {
         val next = limits.clamp(index)
         if (l.busy || l.ev == next) return
+        l.reframeVideo()
         l.ev = next
         val response = cam.cameraControl.setExposureCompensationIndex(next)
         response.addListener({
@@ -318,21 +339,28 @@ private fun BoxScope.FinderOverlay(
             }
         } finally { dragging = false }
     })
-    Guides(l,guides.grid,guides.horizon,guides.histogram,level)
-    val plan = l.previewPlan
-    if (plan[Skill.COACH] && ready && tap == null)
-        CoachOverlay(l.coach, if (guides.horizon) 0f else level)
+    val video = l.mode == Mode.VIDEO
+    Guides(l,guides.grid,guides.horizon,guides.histogram && !video,level)
     val evLabel = if (supportsEv && (l.ev != 0 || dragging)) "%+.1f EV".format(l.ev*exposure.exposureCompensationStep.toFloat()) else ""
-    val hint = when {
-        plan[Skill.EXPOSURE] && ready && tap == null && !dragging -> plan.reason(Skill.EXPOSURE)
-        plan.frames > 1 || plan[Skill.DEVICE] -> ""
-        else -> l.scene?.hint(l.mode).orEmpty()
-    }
-    val status = l.captureStatus.ifEmpty {
-        listOf(plan.effect,evLabel.ifEmpty { hint }).filter(String::isNotEmpty).joinToString("  ·  ")
+    val status = if (video) {
+        if (evLabel.isNotEmpty() || l.video.active) evLabel else
+            listOfNotNull(l.video.label.takeIf { it.isNotBlank() }, "Steady".takeIf { l.video.stabilized })
+                .joinToString("  ·  ")
+    } else {
+        val plan = l.previewPlan
+        if (plan[Skill.COACH] && ready && tap == null)
+            CoachOverlay(l.coach, if (guides.horizon) 0f else level)
+        val hint = when {
+            plan[Skill.EXPOSURE] && ready && tap == null && !dragging -> plan.reason(Skill.EXPOSURE)
+            plan.frames > 1 || plan[Skill.DEVICE] -> ""
+            else -> l.scene?.hint(l.mode).orEmpty()
+        }
+        l.captureStatus.ifEmpty {
+            listOf(plan.effect,evLabel.ifEmpty { hint }).filter(String::isNotEmpty).joinToString("  ·  ")
+        }
     }
     if (status.isNotEmpty() && left == 0) {
-        Text(status, Modifier.align(Alignment.TopCenter).padding(top=12.dp)
+        Text(status, Modifier.align(Alignment.TopCenter).padding(top=if (video) 58.dp else 12.dp)
             .background(panel, RoundedCornerShape(8.dp)).padding(horizontal=10.dp,vertical=5.dp),
             color=gold,fontSize=12.sp,lineHeight=15.sp,fontWeight=FontWeight.SemiBold)
     }
@@ -345,7 +373,8 @@ private fun BoxScope.FinderOverlay(
     }
     Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth()
         .background(Brush.verticalGradient(listOf(Color.Transparent,Color.Black.copy(.42f))))
-        .padding(top=12.dp,bottom=10.dp),horizontalAlignment=Alignment.CenterHorizontally) {
+        .padding(top=12.dp,bottom=if (video && !l.video.active) 60.dp else 10.dp),
+        horizontalAlignment=Alignment.CenterHorizontally) {
         if (l.mode==Mode.PRO && ready) Manual(l)
         if (l.mode==Mode.PORTRAIT && !l.deviceProcessing && blurOpen && ready) {
             Adjust("Blur ${(100*l.blur).roundToInt()}%",l.blur) { l.blur=it }

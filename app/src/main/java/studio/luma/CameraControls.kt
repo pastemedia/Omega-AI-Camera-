@@ -216,22 +216,40 @@ internal fun CaptureRow(
     val pressed by press.collectIsPressedAsState()
     val shrink by animateFloatAsState(if (pressed || lens.busy) .84f else 1f, tween(120), label="Shutter")
     val rotation by animateFloatAsState(if (lens.front) 180f else 0f, tween(310), label="Flip")
+    val video = lens.mode == Mode.VIDEO
+    val recording = video && lens.video.active
+    val saving = video && lens.video.stopping
     Box(Modifier.fillMaxWidth().height(if (compact) 88.dp else 100.dp).padding(horizontal=27.dp), contentAlignment=Alignment.Center) {
-        Box(Modifier.align(Alignment.CenterStart)) {
-            LastPhoto(lens.shot, !counting && !lens.busy, onReview)
+        if (!recording) Box(Modifier.align(Alignment.CenterStart)) {
+            if (video) {
+                val clip = lens.video.latest
+                MediaThumbnail(clip, true, !lens.busy) {
+                    if (clip != null && !lens.video.active) lens.playClip(clip)
+                }
+            } else LastPhoto(lens.shot, !counting && !lens.busy, onReview)
         }
         Box(Modifier.size(80.dp).clip(CircleShape)
             .border(3.5.dp, if (counting) gold else Color.White, CircleShape)
             .clickable(interactionSource=press,indication=null,enabled=ready || counting,role=Role.Button,onClick=trigger)
-            .semantics { contentDescription = when { counting -> "Cancel timer"; lens.busy -> "Saving photo"; else -> "Take photo" } },
+            .semantics {
+                contentDescription = when {
+                    saving -> "Saving video"
+                    recording -> "Stop recording"
+                    video -> "Record video"
+                    counting -> "Cancel timer"
+                    lens.busy -> "Saving photo"
+                    else -> "Take photo"
+                }
+            },
             contentAlignment=Alignment.Center) {
             when {
                 counting -> Box(Modifier.size(29.dp).background(gold, androidx.compose.foundation.shape.RoundedCornerShape(7.dp)))
-                lens.busy -> CircularProgressIndicator(Modifier.size(56.dp), color=Color.White,strokeWidth=3.dp)
+                saving || lens.busy -> CircularProgressIndicator(Modifier.size(56.dp), color=Color.White,strokeWidth=3.dp)
+                video -> RecordButton(recording,ready,shrink)
                 else -> Box(Modifier.size(66.dp).scale(shrink).background(if(ready) Color.White else Color.DarkGray,CircleShape))
             }
         }
-        Box(Modifier.align(Alignment.CenterEnd).size(52.dp).background(Color(0xff282829),CircleShape),
+        if (!recording) Box(Modifier.align(Alignment.CenterEnd).size(52.dp).background(Color(0xff282829),CircleShape),
             contentAlignment=Alignment.Center) {
             ActionIcon("Switch camera",ready && lens.flipAvailable,flip) {
                 Glyph(CameraIcon.FLIP, modifier = Modifier.size(31.dp).rotate(rotation))

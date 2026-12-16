@@ -46,7 +46,7 @@ class EditDecisionTest {
     }
 
     @Test fun allModesRespectEditSwitchesAndFilterTypes() {
-        // 4 modes × 9 filter controls × 32 switch combinations × 3 detector outcomes.
+        // 5 modes × 9 filter controls × 32 switch combinations × 3 detector outcomes.
         for (mode in Mode.entries) for (filter in PhotoFilter.entries) for (bits in 0..31) {
             fun on(index: Int) = bits and (1 shl index) != 0
             val recipe = Look(strength = if (on(2)) .6f else 0f, retouch = if (on(3)) .4f else 0f,
@@ -55,7 +55,7 @@ class EditDecisionTest {
                 rawBound = true, look = recipe)).afterFusion(0)
             for (count in listOf(null, 0, 1)) {
                 val current = plan.afterPhoto(muted, count)
-                val enabled = mode != Mode.PRO && on(1)
+                val enabled = mode != Mode.PRO && mode != Mode.VIDEO && on(1)
                 assertEquals(enabled && recipe.hasEdits, current[EDITS])
                 assertEquals(enabled && recipe.hasStyle, current[STYLE])
                 assertEquals(enabled && recipe.hasRetouch && count == 1, current[RETOUCH])

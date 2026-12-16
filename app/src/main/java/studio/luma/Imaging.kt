@@ -2,7 +2,7 @@ package studio.luma
 
 import kotlin.math.*
 
-enum class Mode(val title: String) { NIGHT("Night"), AUTO("Photo"), PORTRAIT("Portrait"), PRO("Pro") }
+enum class Mode(val title: String) { NIGHT("Night"), VIDEO("Video"), AUTO("Photo"), PORTRAIT("Portrait"), PRO("Pro") }
 
 fun luminance(c: Int) = ((c shr 16 and 255)*77 + (c shr 8 and 255)*150 + (c and 255)*29) shr 8
 

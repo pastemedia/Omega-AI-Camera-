@@ -1,7 +1,10 @@
 package studio.luma
 
+import android.Manifest
+import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.net.Uri
 import android.util.Range
 import android.util.Rational
 import android.view.KeyEvent
@@ -31,6 +34,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
@@ -151,7 +155,80 @@ class CameraUiTest {
         }
         onNodeWithText("PHOTO").performTouchInput { swipeLeft() }
         onNodeWithText("PORTRAIT").assertIsSelected().performTouchInput { swipeRight() }
-        onNodeWithText("PHOTO").assertIsSelected()
+        onNodeWithText("PHOTO").assertIsSelected().performTouchInput { swipeRight() }
+        onNodeWithText("VIDEO").assertIsSelected().performTouchInput { swipeRight() }
+        onNodeWithText("NIGHT").assertIsSelected()
+    }
+
+    @Test fun videoSkipsPhotoTimerAndAudioRequiresExplicitOptIn(): Unit = with(compose) {
+        val lens = showCamera()
+        try {
+            onNodeWithContentDescription("Self-timer off").performClick()
+            runOnIdle {
+                shadowOf(activity.application).grantPermissions(Manifest.permission.RECORD_AUDIO)
+                lens.mode = Mode.VIDEO
+                lens.video.graded = true
+            }
+            onNodeWithText("VIDEO").assertIsSelected()
+            onNodeWithText("00:00:00").assertIsDisplayed()
+            onNodeWithContentDescription("Take photo").assertDoesNotExist()
+            onNodeWithContentDescription("Self-timer 3 seconds").assertDoesNotExist()
+            onNodeWithContentDescription("Cinematic grade").assertIsOn()
+            onNodeWithContentDescription("No videos yet").assertIsNotEnabled()
+            onNodeWithContentDescription("Microphone off").assertIsDisplayed()
+            render("video")
+            onNodeWithContentDescription("Microphone off").performClick()
+            runOnIdle { assertTrue(lens.video.audio) }
+            onNodeWithContentDescription("Microphone on").performClick()
+            onNodeWithContentDescription("Record video").performClick()
+            runOnIdle {
+                assertFalse(lens.video.audio)
+                assertEquals(1,shots)
+                activity.volumeShutter?.invoke()
+                assertEquals(2,shots)
+            }
+            onNodeWithContentDescription("Camera settings").performClick()
+            onNodeWithText("Histogram").assertDoesNotExist()
+            onNodeWithText("Grid").performScrollTo().assertIsDisplayed()
+            onNodeWithText("Done").performClick()
+            runOnIdle { lens.mode = Mode.AUTO }
+            onNodeWithContentDescription("Self-timer 3 seconds").assertIsDisplayed()
+        } finally {
+            runOnUiThread {
+                shadowOf(activity.application).denyPermissions(Manifest.permission.RECORD_AUDIO)
+                lens.close()
+            }
+        }
+    }
+
+    @Test @Config(qualifiers = "w320dp-h568dp-xhdpi")
+    fun compactVideoKeepsFullFrameAndCanOpenOneReadOnlyClip() = with(compose) {
+        val lens = showCamera()
+        try {
+            runOnIdle { lens.mode = Mode.VIDEO }
+            val frame = onNodeWithContentDescription("Viewfinder").fetchSemanticsNode().boundsInRoot
+            assertEquals(9f/16f,frame.width / frame.height,.01f)
+            onNodeWithContentDescription("Record video").assertIsDisplayed()
+            onNodeWithContentDescription("Cinematic grade").assertIsOff()
+            onNodeWithContentDescription("Zoom 2 times").performClick().assertIsSelected()
+            onNodeWithContentDescription("Switch camera").assertIsDisplayed()
+            render("video-compact")
+            runOnIdle {
+                val uri = Uri.parse("content://media/external/video/media/42")
+                lens.playClip(uri)
+                val intent = shadowOf(activity).nextStartedActivity
+                assertEquals(Intent.ACTION_VIEW,intent.action)
+                assertEquals("video/mp4",intent.type)
+                assertEquals(uri,intent.data)
+                assertEquals(Intent.FLAG_GRANT_READ_URI_PERMISSION,intent.flags)
+            }
+        } finally { runOnUiThread { lens.close() } }
+    }
+
+    @Test fun timecodeRollsOverAtOneHour() {
+        assertEquals("00:00:00",videoTimecode(0))
+        assertEquals("00:59:59",videoTimecode(3599))
+        assertEquals("01:00:00",videoTimecode(3600))
     }
 
     @Test fun shutterTimerAndVolumeKeysRespectCameraState() = with(compose) {

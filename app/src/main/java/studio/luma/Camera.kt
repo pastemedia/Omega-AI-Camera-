@@ -46,6 +46,10 @@ class Lens(val activity: MainActivity) {
     private var provider: ProcessCameraProvider? = null
     private var extensions: ExtensionsManager? = null
     private var capture: ImageCapture? = null
+    internal val video = VideoSession(activity, ::message)
+    private var cinemaEffect: CinemaEffect? = null
+    private var cancelVideoWatch: (() -> Unit)? = null
+    private var preferCinema = true
     var camera by mutableStateOf<Camera?>(null)
     var mode by mutableStateOf(Mode.AUTO)
     var front by mutableStateOf(false)
@@ -154,7 +158,7 @@ class Lens(val activity: MainActivity) {
     fun message(text: String) = Toast.makeText(activity,text,Toast.LENGTH_SHORT).show()
 
     fun open() {
-        if (closed || busy || activity.isDestroyed) return
+        if (closed || busy || video.active || activity.isDestroyed) return
         val id = ++session
         error = ""
         val future = ProcessCameraProvider.getInstance(activity)
@@ -178,9 +182,14 @@ class Lens(val activity: MainActivity) {
 
     fun bind(target: Mode = mode) {
         val p = provider ?: return
-        if (busy || closed || activity.isDestroyed) return
+        if (busy || video.active || closed || activity.isDestroyed) return
         session++
         stopAnalysis()
+        // CameraX can retain per-lens interop options across use case changes.
+        // Never carry a Pro shutter time, manual focus or WB into a recording.
+        if (mode == Mode.PRO) {
+            camera?.let { Camera2CameraControl.from(it.cameraControl).clearCaptureRequestOptions() }
+        }
         manualUntil = 0L
         tapPriority = false
         mode = target
@@ -198,13 +207,17 @@ class Lens(val activity: MainActivity) {
             Mode.AUTO -> ExtensionMode.HDR
             Mode.NIGHT -> ExtensionMode.NIGHT
             Mode.PORTRAIT -> ExtensionMode.BOKEH
-            Mode.PRO -> ExtensionMode.NONE
+            Mode.PRO, Mode.VIDEO -> ExtensionMode.NONE
         }
         deviceProcessing = false
         rawAvailable = mode == Mode.PRO && runCatching { supportsRaw(p.getCameraInfo(base)) }.getOrDefault(false)
         restoreRawPreference()
         val ext = extensions
         extensionAvailable = kind != ExtensionMode.NONE && runCatching { ext?.isExtensionAvailable(base,kind) == true }.getOrDefault(false)
+        if (mode == Mode.VIDEO) {
+            bindRecording(p, base)
+            return
+        }
         val use = extensionAvailable && when (mode) {
             Mode.AUTO -> hdr
             Mode.NIGHT -> deviceNight
@@ -278,13 +291,103 @@ class Lens(val activity: MainActivity) {
         }
     }
 
+    internal fun bindVideo(graded: Boolean) {
+        if (mode != Mode.VIDEO || video.active) return
+        preferCinema = graded
+        bind()
+    }
+
+    private fun bindRecording(p: ProcessCameraProvider, selector: CameraSelector) {
+        fastRange = null
+        val ticket = session
+        var recovering = false
+        fun recover(graded: Boolean, failure: Throwable?) {
+            if (recovering || closed || ticket != session) return
+            recovering = true
+            android.util.Log.w("Luma", "Video stream unavailable", failure)
+            video.stopThen {
+                if (!closed && ticket == session) {
+                    if (graded) {
+                        message("Cinema unavailable. Switching to standard video.")
+                        bindVideo(false)
+                    } else {
+                        message("Video unavailable on this camera. Returning to Photo.")
+                        bind(Mode.AUTO)
+                    }
+                }
+            }
+        }
+        fun start(grade: CinemaGrade?, cinematic: Boolean) {
+            releaseBinding()
+            val preview = Preview.Builder().setTargetAspectRatio(AspectRatio.RATIO_16_9)
+                .setDynamicRange(DynamicRange.SDR).build()
+            preview.setSurfaceProvider(view.surfaceProvider)
+            val recorder = video.build(p.getCameraInfo(selector), cinematic)
+            bound = arrayOf(preview, recorder)
+            val group = UseCaseGroup.Builder().addUseCase(preview).addUseCase(recorder)
+            if (grade != null) {
+                // An old effect can report a surface error after a lens switch or a retry.
+                lateinit var effect: CinemaEffect
+                effect = CinemaEffect(grade) { failure ->
+                    if (cinemaEffect === effect) recover(true, failure)
+                }
+                cinemaEffect = effect
+                group.addEffect(effect.effect)
+            }
+            val cam = p.bindToLifecycle(activity, selector, group.build())
+            video.bound()
+            video.graded = grade != null
+            zoom = cam.cameraInfo.zoomState.value?.zoomRatio ?: 1f
+            camera = cam
+            // Session configuration can fail after bindToLifecycle returns. Leave
+            // recoverable camera access errors to CameraX's own reopen policy.
+            val state = cam.cameraInfo.cameraState
+            val watcher = androidx.lifecycle.Observer<CameraState> { value ->
+                if (value.error?.code == CameraState.ERROR_STREAM_CONFIG) main.execute {
+                    val error = state.value?.error
+                    if (camera === cam && error?.code == CameraState.ERROR_STREAM_CONFIG) {
+                        recover(grade != null, error.cause)
+                    }
+                }
+            }
+            cancelVideoWatch = { state.removeObserver(watcher) }
+            state.observe(activity, watcher)
+        }
+        val grade = if (preferCinema) CinemaGrade.load(activity) else null
+        runCatching {
+            if (grade == null) start(null, false)
+            else try {
+                start(grade, true)
+            } catch (e: RuntimeException) {
+                android.util.Log.w("Luma", "Retrying Cinema with automatic frame rate", e)
+                start(grade.fresh(), false)
+            }
+        }.recoverCatching {
+            if (grade == null) throw it
+            android.util.Log.w("Luma", "Retrying without Cinema", it)
+            start(null, false)
+        }.onSuccess {
+            if (preferCinema && !video.graded) message("Cinema unavailable. Using standard video.")
+        }.onFailure {
+            android.util.Log.w("Luma", "Recording unavailable on this camera", it)
+            releaseBinding()
+            message("Video unavailable on this camera. Returning to Photo.")
+            bind(Mode.AUTO)
+        }
+    }
+
     private fun releaseBinding() {
+        cancelVideoWatch?.invoke()
+        cancelVideoWatch = null
         view.removeCallbacks(applyZoom)
         zoomPending = false
         sampler?.release()
         sampler = null
         if (bound.isNotEmpty()) provider?.unbind(*bound)
         bound = emptyArray()
+        cinemaEffect?.close()
+        cinemaEffect = null
+        video.reset()
     }
 
     private var zoomPending = false
@@ -294,11 +397,16 @@ class Lens(val activity: MainActivity) {
         if (!canCapture() || busy) return@Runnable
         val target = zoom
         val ticket = session
+        reframeVideo()
         val change = cam.cameraControl.setZoomRatio(target)
         change.addListener({
             if (session == ticket && !closed && zoom == target && runCatching { change.get() }.isFailure)
                 zoom = cam.cameraInfo.zoomState.value?.zoomRatio ?: 1f
         }, main)
+    }
+
+    internal fun reframeVideo() {
+        cinemaEffect?.reframe()
     }
 
     fun setMagnification(value: Float) {
@@ -320,6 +428,7 @@ class Lens(val activity: MainActivity) {
         val cam = camera ?: return
         if (busy || closed || view.width == 0 || view.height == 0) return
         if (manual) {
+            reframeVideo()
             previousFocus = null
             manualUntil = SystemClock.elapsedRealtime()+6000
             tapPriority = true
@@ -371,7 +480,8 @@ class Lens(val activity: MainActivity) {
         view.previewStreamState.value == PreviewView.StreamState.STREAMING
 
     fun analyse() {
-        if (camera == null || busy || analysisPaused) return
+        // The video renderer samples its own ungraded frames directly on the GPU.
+        if (mode == Mode.VIDEO || camera == null || busy || analysisPaused) return
         val now = SystemClock.elapsedRealtime()
         if (!live() || view.width == 0 || view.height == 0) {
             if (scene != null) stopAnalysis()
@@ -465,8 +575,12 @@ class Lens(val activity: MainActivity) {
     }
 
     fun shoot(rotation: Int) {
-        val image = capture ?: return
         if (busy || analysisPaused || !canCapture()) return
+        if (mode == Mode.VIDEO) {
+            if (camera != null) video.toggle(rotation)
+            return
+        }
+        val image = capture ?: return
         if (zoomPending) {
             view.removeCallbacks(applyZoom)
             applyZoom.run()
@@ -581,6 +695,7 @@ class Lens(val activity: MainActivity) {
     fun close() {
         if (closed) return
         closed = true
+        video.stop()
         session++
         stopAnalysis()
         releaseBinding()

@@ -1,0 +1,101 @@
+[
+  {
+    "name": "billericay.webm",
+    "title": "Billericay rural area during snowy weather, near Mill Meadows, in 2010.webm",
+    "author": "MarkJFernandes",
+    "url": "https://upload.wikimedia.org/wikipedia/commons/b/b6/Billericay_rural_area_during_snowy_weather%2C_near_Mill_Meadows%2C_in_2010.webm",
+    "page": "https://commons.wikimedia.org/wiki/File:Billericay_rural_area_during_snowy_weather,_near_Mill_Meadows,_in_2010.webm",
+    "license": "CC0-1.0",
+    "group": "billericay",
+    "sha256": "5aa150edbcebd119ad8750446eb827d1bbf5cc572ce1e36284e83615b10706fd",
+    "split": "train"
+  },
+  {
+    "name": "chougania.ogv",
+    "title": "Cloudy Chougania Sunset.wmv.ogv",
+    "author": "bharat bhushan kapoor",
+    "url": "https://upload.wikimedia.org/wikipedia/commons/6/6b/Cloudy_Chougania_Sunset.wmv.ogv",
+    "page": "https://commons.wikimedia.org/wiki/File:Cloudy_Chougania_Sunset.wmv.ogv",
+    "license": "Public domain",
+    "group": "chougania",
+    "sha256": "a9a550844a5ee4250f9cccbeb6e180e6669e2c01066c2620af80ede6fcba7ad6",
+    "split": "train"
+  },
+  {
+    "name": "coney.ogv",
+    "title": "CI 2011 swim 04 jeh.theora.ogv",
+    "author": "Jim.henderson",
+    "url": "https://upload.wikimedia.org/wikipedia/commons/4/47/CI_2011_swim_04_jeh.theora.ogv",
+    "page": "https://commons.wikimedia.org/wiki/File:CI_2011_swim_04_jeh.theora.ogv",
+    "license": "CC0-1.0",
+    "group": "coney",
+    "sha256": "287374e8190029c07eff02e586b9d6652caf2168fe4a2359cace2eba3792ba93",
+    "split": "train"
+  },
+  {
+    "name": "forster.webm",
+    "title": "Forster breakwater and beach.webm",
+    "author": "JaredMcKenzie",
+    "url": "https://upload.wikimedia.org/wikipedia/commons/8/86/Forster_breakwater_and_beach.webm",
+    "page": "https://commons.wikimedia.org/wiki/File:Forster_breakwater_and_beach.webm",
+    "license": "CC0-1.0",
+    "group": "forster",
+    "sha256": "1b37e230b24693dd7a9907e5104d602976defd384705fe2f972b2d24bf660008",
+    "split": "test"
+  },
+  {
+    "name": "hockenheim.ogv",
+    "title": "20160223Hockenheim3.ogv",
+    "author": "AnRo0002",
+    "url": "https://upload.wikimedia.org/wikipedia/commons/2/2d/20160223Hockenheim3.ogv",
+    "page": "https://commons.wikimedia.org/wiki/File:20160223Hockenheim3.ogv",
+    "license": "CC0-1.0",
+    "group": "hockenheim",
+    "sha256": "899b0f01fe484410351decf06e77d60a89c3246b42b8a506ba60f4df1813b550",
+    "split": "dev"
+  },
+  {
+    "name": "kolpino.ogv",
+    "title": "Aerial Kolpino winter.ogv",
+    "author": "Andrew Krizhanovsky",
+    "url": "https://upload.wikimedia.org/wikipedia/commons/e/e7/Aerial_Kolpino_winter.ogv",
+    "page": "https://commons.wikimedia.org/wiki/File:Aerial_Kolpino_winter.ogv",
+    "license": "Public domain",
+    "group": "kolpino",
+    "sha256": "cec93c100fe1ce6899b51e5eebe70ca828d958e6a1dc577bb7bd2d8685124752",
+    "split": "test"
+  },
+  {
+    "name": "kullaojan.webm",
+    "title": "Kullaojan putous 7.webm",
+    "author": "MKFI",
+    "url": "https://upload.wikimedia.org/wikipedia/commons/1/1e/Kullaojan_putous_7.webm",
+    "page": "https://commons.wikimedia.org/wiki/File:Kullaojan_putous_7.webm",
+    "license": "Public domain",
+    "group": "kullaojan",
+    "sha256": "ec82cfc18d04da4d10a7ab70560c2ef9522e90bf468f068d9f70bd0d25b8f719",
+    "split": "train"
+  },
+  {
+    "name": "puddle.ogv",
+    "title": "Milk crate stepping stone W43 puddle jeh.theora.ogv",
+    "author": "Jim.henderson",
+    "url": "https://upload.wikimedia.org/wikipedia/commons/1/1b/Milk_crate_stepping_stone_W43_puddle_jeh.theora.ogv",
+    "page": "https://commons.wikimedia.org/wiki/File:Milk_crate_stepping_stone_W43_puddle_jeh.theora.ogv",
+    "license": "CC0-1.0",
+    "group": "puddle",
+    "sha256": "5a572460714fd83a3fdad10e92c9227841655113f2ca40ab6f1a11338b88301f",
+    "split": "train"
+  },
+  {
+    "name": "sunset.webm",
+    "title": "Golden sunset filmed in January.webm",
+    "author": "Vicky Ponce",
+    "url": "https://upload.wikimedia.org/wikipedia/commons/2/27/Golden_sunset_filmed_in_January.webm",
+    "page": "https://commons.wikimedia.org/wiki/File:Golden_sunset_filmed_in_January.webm",
+    "license": "CC0-1.0",
+    "group": "sunset",
+    "sha256": "1db55d24894c1390cbb426d83ff6a49589412c074a9257aeabb2298d09f771e8",
+    "split": "test"
+  }
+]

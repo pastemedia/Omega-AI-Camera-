@@ -50,7 +50,7 @@ class LearnedSkillsTest {
         val recipe = Look(strength = 0f, balance = .6f)
         for (mode in Mode.entries) for (enabled in listOf(false,true)) for (device in listOf(false,true)) {
             val p = CapturePlan.evaluate(photo.copy(mode=mode, enhance=enabled, device=device, look=recipe))
-            assertEquals(enabled && mode != Mode.PRO, p[BALANCE])
+            assertEquals(enabled && mode != Mode.PRO && mode != Mode.VIDEO, p[BALANCE])
             assertFalse(p[RETOUCH] || p[CHECK_FACES] || p[STYLE] || p[FILTER])
             if (p[BALANCE]) assertTrue(p.makeCopy)
         }

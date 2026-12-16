@@ -120,21 +120,32 @@ fun CameraSettings(l: Lens, guides: GuidePrefs, dismiss: () -> Unit) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
             .padding(horizontal = 16.dp).padding(bottom = 20.dp)) {
             Section("Composition") {
-                Setting("Framing coach", Mark.COACH, l.coaching, change = l::setCoach)
-                InsetLine()
+                if (l.mode != Mode.VIDEO) {
+                    Setting("Framing coach", Mark.COACH, l.coaching, change = l::setCoach)
+                    InsetLine()
+                }
                 Setting("Grid", Mark.GRID, guides.grid) { guides.grid = it }
                 InsetLine()
                 Setting("Level", Mark.LEVEL, guides.horizon) { guides.horizon = it }
-                InsetLine()
-                Setting("Histogram", Mark.HISTOGRAM, guides.histogram) { guides.histogram = it }
+                if (l.mode != Mode.VIDEO) {
+                    InsetLine()
+                    Setting("Histogram", Mark.HISTOGRAM, guides.histogram) { guides.histogram = it }
+                }
             }
-            Note("The coach suggests framing and tilt adjustments in Photo and Portrait. In Photo, exposure hints can also suggest a slide up or down.")
-            ModeSettings(l)
-            Note("Swipe to change modes. Tap to focus, slide vertically for exposure and pinch to zoom. Either volume key takes a photo.")
+            if (l.mode == Mode.VIDEO) {
+                Note("CINE applies a film look and AI colour and exposure smoothing to the preview and saved video. Choose STD for the camera’s original colours. Each take saves one clip.")
+                Note("24 fps and Steady show requests made to the camera. Actual frame rate and stabilization depend on the lens and light.")
+                Note("Sound starts off. Tap the microphone before recording to enable it. Either volume button starts or stops the recording.")
+            } else {
+                Note("The coach suggests framing and tilt adjustments in Photo and Portrait. In Photo, exposure hints can also suggest a slide up or down.")
+                ModeSettings(l)
+                Note("Swipe to change modes. Tap to focus, slide vertically for exposure and pinch to zoom. Either volume key takes a photo.")
+            }
             Row(Modifier.fillMaxWidth().padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                 AboutButton()
                 Spacer(Modifier.weight(1f))
-                Text("DCIM/Luma", color = caption, fontSize = 13.sp, modifier = Modifier.padding(end = 8.dp))
+                Text(if (l.mode == Mode.VIDEO) "Movies/Luma" else "DCIM/Luma",
+                    color = caption, fontSize = 13.sp, modifier = Modifier.padding(end = 8.dp))
             }
         }
     }
@@ -186,7 +197,7 @@ private fun ModeSettings(l: Lens) {
                         l.nativeBlur = it
                         save(true)
                     }
-                    Mode.PRO -> Unit
+                    Mode.PRO, Mode.VIDEO -> Unit
                 }
             }
             if (l.softwareCopyAvailable) {

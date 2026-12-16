@@ -97,7 +97,7 @@ class MainActivity: ComponentActivity() {
                         Text("Luma",fontSize=40.sp,fontWeight=FontWeight.Bold,letterSpacing=(-1).sp)
                         Text(androidx.compose.ui.res.stringResource(R.string.company),
                             color = gold, fontSize=14.sp, textAlign = TextAlign.Center)
-                        Text("Allow camera access to take photos. Face detection and photo processing run on your phone.",
+                        Text("Allow camera access for photos and video. Processing stays on your phone. The microphone is optional.",
                             Modifier.padding(top=24.dp,bottom=32.dp),color=Color(0xffc5c5c9),
                             fontSize=16.sp,lineHeight=23.sp,textAlign=TextAlign.Center)
                     }
@@ -121,8 +121,23 @@ class MainActivity: ComponentActivity() {
         var level by remember { mutableFloatStateOf(0f) }
         DisposableEffect(lens) {
             lens.open()
+            val observer = LifecycleEventObserver { _, event ->
+                if (event == Lifecycle.Event.ON_PAUSE) {
+                    shutterKeys.clear()
+                    lens.video.stop()
+                }
+                if (event == Lifecycle.Event.ON_RESUME &&
+                    checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+                    lens.video.audio = false
+                }
+            }
+            lifecycle.addObserver(observer)
             window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-            onDispose { lens.close(); window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
+            onDispose {
+                lifecycle.removeObserver(observer)
+                lens.close()
+                window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            }
         }
         if (active) {
             DisposableEffect(Unit) {
@@ -137,8 +152,8 @@ class MainActivity: ComponentActivity() {
                 sensor.enable()
                 onDispose { sensor.disable() }
             }
-            LaunchedEffect(lens) {
-                while (true) { delay(600); lens.analyse() }
+            LaunchedEffect(lens, lens.mode) {
+                if (lens.mode != Mode.VIDEO) while (true) { delay(600); lens.analyse() }
             }
         }
         CameraScreen(lens,level,active,shoot = { lens.shoot(rotation) })

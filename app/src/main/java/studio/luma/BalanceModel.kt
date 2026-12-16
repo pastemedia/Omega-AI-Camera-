@@ -1,14 +1,10 @@
 package studio.luma
 
 import android.content.Context
-import java.nio.ByteBuffer
-import java.security.MessageDigest
 import kotlin.math.*
 
 /** An image-level 40 → 32 → 16 → 4 network, trained in training/skills/balance.py. */
-internal class BalanceModel private constructor(
-    private val mean: FloatArray, private val scale: FloatArray, private val layers: List<Layer>
-) {
+internal class BalanceModel private constructor(private val network: DenseModel) {
     companion object {
         const val FILE = "luma_balance_v1.bin"
         private val ranks = intArrayOf(2, 10, 25, 50, 75, 90, 98)
@@ -18,33 +14,7 @@ internal class BalanceModel private constructor(
             decode(context.assets.open(FILE).use { it.readBytes() })
         } catch (_: Exception) { null }
 
-        fun decode(bytes: ByteArray): BalanceModel {
-            val count = 2*sizes[0] + sizes.asList().zipWithNext().sumOf { (i,o) -> (i+1)*o }
-            val length = 4 + 4*count
-            require(bytes.size == length + 32)
-            val hash = MessageDigest.getInstance("SHA-256")
-            hash.update(bytes,0,length)
-            require(MessageDigest.isEqual(hash.digest(),bytes.copyOfRange(length,bytes.size)))
-            val input = ByteBuffer.wrap(bytes)
-            require(input.int == 0x4c423031) // LB01
-            fun read(n: Int) = FloatArray(n) { input.float.also { require(it.isFinite()) } }
-            val mean = read(sizes[0])
-            val scale = read(sizes[0])
-            require(scale.all { it > 0f })
-            return BalanceModel(mean, scale, sizes.asList().zipWithNext().map { (i,o) ->
-                Layer(read(i*o),read(o))
-            })
-        }
-    }
-
-    private class Layer(val weights: FloatArray, val bias: FloatArray) {
-        fun evaluate(x: FloatArray, relu: Boolean): FloatArray {
-            val out = bias.copyOf()
-            var index = 0
-            for (v in x) for (j in out.indices) out[j] += v * weights[index++]
-            if (relu) for (j in out.indices) out[j] = out[j].coerceAtLeast(0f)
-            return out
-        }
+        fun decode(bytes: ByteArray) = BalanceModel(DenseModel.decode(bytes, 0x4c423031, sizes)) // LB01
     }
 
     private fun features(pixels: IntArray): FloatArray {
@@ -104,8 +74,7 @@ internal class BalanceModel private constructor(
         val range = x[6]-x[0]
         if (range < 25f) return Balance()
         val narrow = range < 135f && x[3] in 60f..190f
-        var output = FloatArray(40) { ((x[it]-mean[it])/scale[it]).coerceIn(-4f,4f) }
-        for ((i, layer) in layers.withIndex()) output = layer.evaluate(output,i != layers.lastIndex)
+        val output = network.predict(x)
         if (output.any { !it.isFinite() }) return Balance()
         fun limit(index: Int, scale: Float, threshold: Float, maximum: Float): Float {
             val raw = output[index]*scale

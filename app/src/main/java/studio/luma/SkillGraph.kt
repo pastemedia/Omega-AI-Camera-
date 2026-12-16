@@ -3,7 +3,7 @@ package studio.luma
 import studio.luma.Skill.*
 
 internal fun softwareCopy(mode: Mode, deviceProcessing: Boolean, enhance: Boolean) =
-    !deviceProcessing && mode != Mode.PRO && (mode != Mode.AUTO || enhance)
+    !deviceProcessing && mode != Mode.VIDEO && mode != Mode.PRO && (mode != Mode.AUTO || enhance)
 
 /** One immutable snapshot for the entire burst, including any asynchronous work. */
 internal data class CaptureInputs(
@@ -118,7 +118,7 @@ internal class CapturePlan private constructor(
             }
         }
         rule(DEVICE, "The phone handles ${c.mode.title} processing.") {
-            if (!c.device || pro) "A manufacturer extension is not in use." else null
+            if (!c.device || pro || c.mode == Mode.VIDEO) "A manufacturer extension is not in use." else null
         }
         rule(RAW, "The active Pro camera is configured for RAW and JPEG.") {
             if (!pro || !c.rawBound) "Paired RAW capture is not active." else null
@@ -127,6 +127,7 @@ internal class CapturePlan private constructor(
             when {
                 active(DEVICE) -> "The camera has already processed the image."
                 editing -> "Review edits leave the capture processing unchanged."
+                c.mode == Mode.VIDEO -> "Video uses a separate recording pipeline."
                 pro -> "Pro keeps the camera output unchanged."
                 !softwareCopy(c.mode, false, c.enhance) -> "Save enhanced copy is off."
                 else -> null
@@ -262,6 +263,7 @@ internal class CapturePlan private constructor(
             val software = active(SOFTWARE)
             val device = active(DEVICE)
             when {
+                c.mode == Mode.VIDEO -> "Video uses a separate recording pipeline."
                 pro -> "Pro keeps the camera output unchanged."
                 !editing && !software && !device -> "Save enhanced copy is off."
                 !c.enhance -> "Photo edits are off."
