@@ -25,7 +25,7 @@ class CameraSettingsTest {
         assertTrue(showAutoNight(Mode.AUTO, true, HdrMode.OFF))
     }
 
-    @Test fun noiseReductionIsOnlyAvailableForSoftwareCopies() {
+    @Test fun softwareCopiesRespectTheCaptureModeAndDeviceProcessing() {
         for (mode in Mode.entries) {
             assertFalse(softwareCopy(mode, deviceProcessing = true, enhance = true))
             assertFalse(softwareCopy(mode, deviceProcessing = true, enhance = false))
@@ -37,6 +37,19 @@ class CameraSettingsTest {
         for (mode in listOf(Mode.NIGHT, Mode.PORTRAIT)) {
             assertTrue(softwareCopy(mode, false, true))
             assertTrue(softwareCopy(mode, false, false))
+        }
+    }
+
+    @Test fun deviceCopiesNeedSoftLightAndEnhancementForPhotoNoiseControls() {
+        for (mode in listOf(Mode.AUTO, Mode.NIGHT, Mode.PORTRAIT)) {
+            assertTrue(showPhotoNoise(mode, true, enhance = true, softLight = true))
+            assertFalse(showPhotoNoise(mode, true, enhance = false, softLight = true))
+            assertFalse(showPhotoNoise(mode, true, enhance = true, softLight = false))
+            assertTrue(showPhotoNoise(mode, false, enhance = true, softLight = false))
+        }
+        for (mode in listOf(Mode.PRO, Mode.VIDEO)) {
+            assertFalse(showPhotoNoise(mode, true, enhance = true, softLight = true))
+            assertFalse(showPhotoNoise(mode, false, enhance = true, softLight = true))
         }
     }
 

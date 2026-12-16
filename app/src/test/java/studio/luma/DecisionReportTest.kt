@@ -37,7 +37,7 @@ class DecisionReportTest {
             }
             val result = when {
                 focus == SPACING -> p.notes("Saved").first { it.title == "HDR spacing" }.detail
-                focus == BALANCE || focus == EXPOSURE -> p.reason(focus)
+                focus == BALANCE || focus == EXPOSURE || focus == SOFT -> p.reason(focus)
                 focus == RETOUCH -> p.reason(RETOUCH)
                 focus == FILTER -> p.reason(FILTER)
                 focus == STYLE -> p.reason(STYLE)
@@ -64,6 +64,8 @@ class DecisionReportTest {
         val over = camera.copy(scene = steady.copy(meterAdvice = meter.predict(high)))
         scene("Protect highlights", "Two bright, steady samples agree. The camera supports exposure adjustment.",
             over, EXPOSURE)
+        scene("Soft light", "Enhanced photo with automatic brightness and grain control. Preserve the original JPEG.",
+            camera.copy(scene=dark,softLight=true,autoNight=false), SOFT)
         scene("Keep manual exposure", "The same bright scene with a manual exposure offset.",
             over.copy(baseEv=1), EXPOSURE, expected=false)
         scene("Adaptive HDR spacing", "Auto HDR is eligible. The histogram spans deep shadows and highlights.",
@@ -117,6 +119,6 @@ class DecisionReportTest {
         val report = File("build/reports/luma-decisions.html")
         report.parentFile?.mkdirs()
         report.writeText(template.replace(marker,json))
-        assertEquals(22, JSONArray(json).length())
+        assertEquals(23, JSONArray(json).length())
     }
 }

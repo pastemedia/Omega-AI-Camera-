@@ -67,6 +67,7 @@ fun Lens.restoreCameraSettings() {
     deviceNight = prefs.getBoolean("deviceNight", true)
     nativeBlur = prefs.getBoolean("nativeBlur", false)
     depthEnabled = prefs.getBoolean("depthEnabled", true)
+    softLight = prefs.getBoolean("softLight", true)
     denoiseEnabled = prefs.getBoolean("denoiseEnabled", true)
     developDng = prefs.getBoolean("developDng", false)
     enhance = prefs.getBoolean("enhance", true)
@@ -87,6 +88,7 @@ fun Lens.persistCameraSettings() {
         .putBoolean("deviceNight", deviceNight)
         .putBoolean("nativeBlur", nativeBlur)
         .putBoolean("depthEnabled", depthEnabled)
+        .putBoolean("softLight", softLight)
         .putBoolean("denoiseEnabled", denoiseEnabled)
         .putBoolean("developDng", developDng)
         .putBoolean("enhance", enhance)
@@ -133,6 +135,9 @@ fun CameraSettings(l: Lens, guides: GuidePrefs, dismiss: () -> Unit) {
                 }
             }
             if (l.mode == Mode.VIDEO) {
+                Section("Video") { SoftLightSetting(l) }
+                Note(if (l.video.graded) "Soft light lifts shadows, softens contrast and reduces grain in CINE video. It also adjusts enhanced photos."
+                    else "To use Soft light for video, tap STD in the viewfinder to switch to CINE.")
                 Note("CINE applies a film look and AI colour and exposure smoothing to the preview and saved video. Choose STD for the camera’s original colours. Each take saves one clip.")
                 Note("24 fps and Steady show requests made to the camera. Actual frame rate and stabilization depend on the lens and light.")
                 Note("Sound starts off. Tap the microphone before recording to enable it. Either volume button starts or stops the recording.")
@@ -154,10 +159,22 @@ fun CameraSettings(l: Lens, guides: GuidePrefs, dismiss: () -> Unit) {
 internal fun showAutoNight(mode: Mode, softwareCopy: Boolean, hdr: HdrMode) =
     mode == Mode.AUTO && softwareCopy && hdr != HdrMode.ON
 
+internal fun showPhotoNoise(mode: Mode, deviceProcessing: Boolean, enhance: Boolean, softLight: Boolean) =
+    if (deviceProcessing) mode != Mode.PRO && mode != Mode.VIDEO && enhance && softLight
+    else softwareCopy(mode, false, enhance)
+
+@Composable
+private fun SoftLightSetting(l: Lens) {
+    val available = l.mode != Mode.VIDEO || l.video.graded
+    Setting("Soft light", Mark.SOFT_LIGHT, available && l.softLight,
+        available && !l.busy && !l.video.active, l::chooseSoftLight)
+}
+
 @Composable
 private fun ModeSettings(l: Lens) {
     val ready = l.camera != null && !l.busy
     val autoNightVisible = showAutoNight(l.mode, l.softwareCopyAvailable, l.softwareHdr)
+    val showNoise = showPhotoNoise(l.mode, l.deviceProcessing, l.enhance, l.softLight)
     val exposure = l.camera?.cameraInfo?.exposureState
     val bracket = l.mode == Mode.AUTO && !l.deviceProcessing && l.enhance &&
         exposure?.isExposureCompensationSupported == true
@@ -183,7 +200,7 @@ private fun ModeSettings(l: Lens) {
                 Text("JPEG only on this lens", Modifier.padding(16.dp))
             }
         } else {
-            Setting(if (l.mode == Mode.AUTO) "Save enhanced copy" else "Apply styles, retouch and filters",
+            Setting(if (l.mode == Mode.AUTO) "Save enhanced copy" else "Apply Soft light and edits",
                 Mark.COPY, l.enhance, !l.busy) { l.enhance = it; save() }
             if (l.extensionAvailable) {
                 InsetLine()
@@ -200,7 +217,11 @@ private fun ModeSettings(l: Lens) {
                     Mode.PRO, Mode.VIDEO -> Unit
                 }
             }
-            if (l.softwareCopyAvailable) {
+            if (l.enhance) {
+                InsetLine()
+                SoftLightSetting(l)
+            }
+            if (showNoise) {
                 InsetLine()
                 Setting("AI noise reduction", Mark.DENOISE, l.denoiseEnabled, !l.busy) {
                     l.denoiseEnabled = it
@@ -245,18 +266,19 @@ private fun ModeSettings(l: Lens) {
         }
     }
     if (l.mode != Mode.PRO) {
+        if (l.enhance) Note("Soft light lifts shadows and softens contrast on enhanced photos and CINE video.")
         Note("Tap the three circles above the viewfinder for styles, face retouch and filters. Edit the latest JPEG from photo review.")
     }
     if (autoNightVisible) {
         Note("In low light, hold steady for three equal exposures to reduce grain. Flash or detected faces " +
             "pause Auto Night. Luma HDR takes priority. See “Why this shot” in review.")
     }
-    if (l.softwareCopyAvailable && l.denoiseEnabled) {
-        Note(if (bracket) "Reduces grain on the processed copy. Luma skips this step when it combines HDR exposures."
-            else "Reduces grain on the processed copy and keeps the original intact.")
+    if (showNoise && l.denoiseEnabled) {
+        Note(if (bracket && !l.softLight) "AI noise reduction skips combined HDR exposures when Soft light is off."
+            else "AI noise reduction smooths grain in the photo copy and keeps the original intact.")
     }
     Note(when {
-        l.deviceProcessing && l.enhance && l.look.strength > 0f -> "Keep the camera JPEG and a styled copy."
+        l.deviceProcessing && l.enhance && (l.softLight || l.look.hasEdits) -> "Keep the camera JPEG and an enhanced copy."
         l.deviceProcessing -> "Your phone processes the JPEG."
         l.mode == Mode.NIGHT -> "Hold steady for three shots. Luma keeps the first JPEG and combines aligned frames."
         l.mode == Mode.PORTRAIT -> "Luma keeps the original. AI depth helps keep nearby objects in focus."
@@ -301,7 +323,7 @@ private fun Setting(label: String, mark: Mark, checked: Boolean, enabled: Boolea
     }
 }
 
-private enum class Mark { COACH, GRID, LEVEL, HISTOGRAM, COPY, HDR, NIGHT, FACE, DEPTH, DENOISE, RAW }
+private enum class Mark { COACH, GRID, LEVEL, HISTOGRAM, COPY, HDR, NIGHT, FACE, DEPTH, SOFT_LIGHT, DENOISE, RAW }
 
 @Composable
 private fun Symbol(mark: Mark) {
@@ -328,6 +350,10 @@ private fun Symbol(mark: Mark) {
             Mark.NIGHT -> { drawCircle(Color.White, 9*unit); drawCircle(card, 8*unit, point(16,8)) }
             Mark.FACE -> { ring(12,7,4); drawArc(Color.White, 180f, 180f, false, point(4,14),
                 androidx.compose.ui.geometry.Size(16*unit,14*unit), style = pen) }
+            Mark.SOFT_LIGHT -> {
+                ring(12,12,5)
+                repeat(8) { rotate(it * 45f) { line(12,2,12,4) } }
+            }
             Mark.DENOISE -> {
                 for (y in listOf(5,12,19)) drawCircle(Color.White, unit, point(3,y))
                 for (y in listOf(8,16)) drawCircle(Color.White, unit, point(7,y))

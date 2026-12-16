@@ -23,6 +23,7 @@ internal data class CaptureInputs(
     val depth: Boolean = true,
     val depthBudget: Boolean = true,
     val denoise: Boolean = true,
+    val softLight: Boolean = false,
     val look: Look? = null,
     val coaching: Boolean = true,
     val tapPriority: Boolean = false,
@@ -34,7 +35,7 @@ internal enum class Skill(val label: String) {
     DEVICE("Device processing"), RAW("RAW + JPEG"), SOFTWARE("Luma processing"), FLASH("Flash"),
     MOTION("Motion protection"), METER("Face metering"), COACH("Framing coach"),
     HDR("HDR bracket"), SPACING("HDR spacing"), NIGHT("Night stack"), EXPOSURE("Exposure advice"), MERGED("Frames combined"), MASK("Person mask"), DEPTH("AI depth"),
-    TONE("Tone mapping"), DENOISE("AI noise reduction"), DEVELOP("DNG development"),
+    SOFT("Soft light"), TONE("Tone mapping"), DENOISE("AI noise reduction"), DEVELOP("DNG development"),
     EDITS("Edit copy"), CHECK_FACES("Check saved frame"), PHOTO_FACE("Face in photo"),
     RETOUCH("Face retouch"), BALANCE("Auto balance"), STYLE("Photo style"), AUTO_FILTER("Auto filter"), FILTER("Colour filter")
 }
@@ -233,11 +234,22 @@ internal class CapturePlan private constructor(
                 else -> null
             }
         }
+        rule(SOFT, if (c.denoise) "Adjust midtones and smooth grain according to measured noise and detail."
+            else "Adjust midtones with spatial noise reduction switched off.") {
+            when {
+                editing || pro || c.mode == Mode.VIDEO -> "Automatic photo adjustments are inactive here."
+                !c.softLight -> "Soft light is off."
+                !c.enhance -> "Automatic edits are off."
+                !active(SOFTWARE) && !active(DEVICE) -> "An enhanced copy is unavailable."
+                else -> null
+            }
+        }
         rule(TONE, "Use Luma's tone curve on the processed copy.") {
             val software = active(SOFTWARE)
             val hdr = active(HDR)
             val combined = active(MERGED)
             when {
+                active(SOFT) -> "Soft light handles tone and texture in one pass."
                 !software -> "No software tone pass is needed."
                 hdr && merged == null -> "Wait for the exposure fusion result."
                 hdr && combined -> "Exposure fusion already handled tone."
@@ -352,7 +364,7 @@ internal class CapturePlan private constructor(
         else -> candidates
     }
     val frames get() = if (this[NIGHT]) 3 else 1 + bracket.size
-    val makeCopy get() = this[SOFTWARE] || this[EDITS]
+    val makeCopy get() = this[SOFTWARE] || this[SOFT] || this[EDITS]
     val filter get() = if (!this[FILTER]) null
         else if (this[AUTO_FILTER]) photoEvidence?.suggestion else input.look?.filter
 

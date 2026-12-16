@@ -10,6 +10,7 @@ internal class ProcessingTrace {
     var noiseChecked = false
     var noiseUnavailable = false
     var filtered = false
+    var softLight: SoftLight? = null
     val edits = EditTrace()
 }
 
@@ -19,7 +20,7 @@ internal fun CapturePlan.notes(result: String, processed: ProcessingTrace? = nul
         this@notes[RAW] -> note("Pro · RAW + JPEG", reason(RAW))
         input.mode == Mode.PRO -> note("Pro", "Luma kept the camera JPEG without automatic edits.")
         this@notes[DEVICE] -> note(if (input.mode == Mode.AUTO) "Device HDR" else "Device ${input.mode.title}",
-            "The camera handled capture. Luma skipped its own burst and noise filter.")
+            "The camera processed the original JPEG. Luma skipped its own burst.")
         this@notes[HDR] -> note("Luma HDR", reason(HDR))
         this@notes[NIGHT] -> note(if (input.mode == Mode.AUTO) "Auto Night" else "Night", reason(NIGHT))
         input.mode == Mode.PORTRAIT -> note("Portrait", if (this@notes[MASK])
@@ -46,7 +47,7 @@ internal fun CapturePlan.notes(result: String, processed: ProcessingTrace? = nul
     if (merged != null && frames > 1) {
         note("Frame selection", when {
             merged == 0 -> "No additional frame was usable. Processing continued with the first exposure."
-            this@notes[HDR] -> "Combined ${merged + 1} exposures. Fusion handled tone, so Luma skipped extra noise filtering."
+            this@notes[HDR] -> "Combined ${merged + 1} exposures using HDR fusion."
             else -> "Combined ${merged + 1} aligned frames before adjusting shadows."
         })
     }
@@ -63,6 +64,19 @@ internal fun CapturePlan.notes(result: String, processed: ProcessingTrace? = nul
             processed.filtered -> "Luma applied its learned filter before colour grading."
             else -> "Luma skipped smoothing because noise was low or fine texture needed protection."
         })
+        if (this@notes[SOFT]) {
+            val light = processed.softLight
+            if (light == null) note("Soft light", "The model was unavailable. Luma skipped Soft light.")
+            else {
+                val tone = if (light.lift > 0f) "Lifted midtones and softened contrast." else "Softened contrast."
+                val grain = when {
+                    !input.denoise -> "Noise reduction was off."
+                    light.strength > 0f -> "Reduced grain with an edge-aware filter."
+                    else -> "Left fine detail unsmoothed."
+                }
+                note("Soft light", "$tone $grain")
+            }
+        }
         addAll(processed.edits.notes)
     }
     note("Saved result", result)

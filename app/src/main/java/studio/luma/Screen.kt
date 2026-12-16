@@ -240,7 +240,9 @@ fun CameraScreen(
                         }
                     }.getOrNull()
                 }
-                LookPicker(if (l.enhance) l.look else Look(strength = 0f), snapshot, close = { overlay=null }) { choice ->
+                LookPicker(if (l.enhance) l.look else Look(strength = 0f), snapshot,
+                    soft = if (l.softLight) SoftPreview(l.denoiseEnabled, l.enhance) else null,
+                    close = { overlay=null }) { choice ->
                     l.chooseLook(choice)
                     overlay=null
                 }

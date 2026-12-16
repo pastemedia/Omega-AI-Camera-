@@ -76,7 +76,10 @@ internal fun saveEditedCopy(context: Context, shot: Shot, source: Uri, look: Loo
     }
 }
 
-internal fun savePhoto(context: Context, file: File, extras: List<File>, plan: CapturePlan): Shot {
+internal fun savePhoto(
+    context: Context, file: File, extras: List<File>, plan: CapturePlan,
+    imageSource: (File) -> ImageDecoder.Source = ImageDecoder::createSource
+): Shot {
     val bracketed = plan[Skill.HDR]
     val night = plan[Skill.NIGHT]
     val resolver = context.contentResolver
@@ -84,7 +87,7 @@ internal fun savePhoto(context: Context, file: File, extras: List<File>, plan: C
     val original = resolver.publish(name + "_original") { out -> file.inputStream().use { it.copyTo(out) } }
     if (!plan.makeCopy) return Shot(original, original, "Saved", decisions = plan.notes("Camera JPEG saved."))
     return runCatching {
-        val bitmap = workingBitmap(ImageDecoder.createSource(file), extras.isNotEmpty())
+        val bitmap = workingBitmap(imageSource(file), extras.isNotEmpty())
         try {
             val merged = when {
                 bracketed -> fuseHdr(bitmap, extras)
@@ -96,7 +99,7 @@ internal fun savePhoto(context: Context, file: File, extras: List<File>, plan: C
             if (!processPhoto(context, bitmap, resolved, trace))
                 return Shot(original, original, "Blur unavailable · Original saved",
                     decisions = resolved.notes("Only the original JPEG was saved.", trace))
-            if (!resolved[Skill.SOFTWARE] && !trace.edits.changed)
+            if (!resolved[Skill.SOFTWARE] && trace.softLight == null && !trace.edits.changed)
                 return Shot(original, original, "Original saved · No edits applied",
                     decisions = resolved.notes("Only the camera JPEG was needed.", trace))
             val result = resolver.publish(name) { check(bitmap.compress(Bitmap.CompressFormat.JPEG, 96, it)) }
@@ -142,12 +145,26 @@ private fun subject(photo: Bitmap): Bitmap? {
 // Work one row at a time so full camera frames do not require several full-size copies.
 internal fun processPhoto(
     context: Context, photo: Bitmap, plan: CapturePlan, trace: ProcessingTrace = ProcessingTrace(),
+    softModel: (Context) -> SoftModel? = { SoftModel.load(it) },
     personMask: (Bitmap) -> Bitmap? = ::subject
 ): Boolean {
     require(plan.merged != null)
     val mode = plan.processingMode
     val blur = plan.input.blur
-    if (!plan[Skill.TONE] && !plan[Skill.EDITS]) return true
+    val soft = if (plan[Skill.SOFT]) {
+        // Estimate grain on the actual JPEG or merged frame, before edits.
+        val prediction = softModel(context)?.predict(softPhotoSamples(photo))
+        if (prediction == null) {
+            // No pixels changed yet. Preserve the same burst and lens choices
+            // and let the ordinary tone and noise rules handle this capture.
+            val fallback = CapturePlan.evaluate(plan.input.copy(softLight = false)).afterFusion(plan.merged)
+            return processPhoto(context, photo, fallback, trace, personMask = personMask)
+        }
+        val recipe = if (plan.input.denoise) prediction else prediction.copy(strength = 0f)
+        trace.softLight = recipe
+        SoftPhoto(recipe)
+    } else null
+    if (soft == null && !plan[Skill.TONE] && !plan[Skill.EDITS]) return true
     val w = photo.width
     val h = photo.height
     val mask = if (plan[Skill.MASK]) {
@@ -164,31 +181,38 @@ internal fun processPhoto(
         }
         if (person == null) {
             trace.blurSkipped = true
-            // A failed person mask cannot veto independently selected edits.
-            // Leave the scene intact when none of those edits actually apply.
-            if (!plan[Skill.EDITS]) return false
-            return PhotoEdits(context, photo).apply(photo, plan, trace.edits).changed
+            // A failed person mask cannot veto Soft light or independent edits.
+            if (soft == null) {
+                if (!plan[Skill.EDITS]) return false
+                return PhotoEdits(context, photo).apply(photo, plan, trace.edits).changed
+            }
+            null
+        } else {
+            trace.maskUsed = true
+            if (plan[Skill.DEPTH]) refinePortraitDepth(context, photo, person).also {
+                trace.depthUsed = it !== person
+            } else person
         }
-        trace.maskUsed = true
-        if (plan[Skill.DEPTH]) refinePortraitDepth(context, photo, person).also {
-            trace.depthUsed = it !== person
-        } else person
     } else null
-    val pixels = sampleColours(photo)
-    // A phone-processed JPEG or a fused bracket already has its own tone mapping.
+    val pixels = if (plan[Skill.TONE] || plan[Skill.EDITS]) sampleColours(photo) else IntArray(0)
     val tone = if (plan[Skill.TONE]) Tone(Scene(pixels).average, mode == Mode.NIGHT) else null
     val renderer = if (plan[Skill.EDITS]) {
         // Account for the shadow lift that the full-resolution pass will apply.
-        val gradedSample = if (tone != null && plan[Skill.BALANCE])
-            IntArray(pixels.size) { tone.render(pixels[it], 0, 1f) } else pixels
+        val gradedSample = when {
+            soft != null -> IntArray(pixels.size) { soft.tone(pixels[it]) }
+            tone != null && plan[Skill.BALANCE] -> IntArray(pixels.size) { tone.render(pixels[it], 0, 1f) }
+            else -> pixels
+        }
         PhotoEdits(context, photo, gradedSample).prepare(photo, plan, trace.edits)
     } else null
-    if (tone == null) {
-        if (renderer != null) photo.transformBands { pixel, x, y -> renderer.render(pixel, x, y) }
+    if (tone == null && mask == null && soft?.smoothing != true) {
+        if (soft != null || renderer != null) photo.transformBands { pixel, x, y ->
+            val processed = soft?.tone(pixel) ?: pixel
+            renderer?.render(processed, x, y) ?: processed
+        }
         return true
     }
-    // Measure the remaining noise after Night stacking. Vendor images and
-    // successfully fused HDR brackets returned above have their own processing.
+    // The legacy filter is mutually exclusive with Soft light's spatial pass.
     trace.noiseChecked = plan[Skill.DENOISE]
     val filter = if (trace.noiseChecked) NoiseReduction.prepare(context, photo) {
         trace.noiseUnavailable = true
@@ -233,9 +257,14 @@ internal fun processPhoto(
             row(bg,y,background)
         }
         for (x in 0 until w) {
-            val rgb = filter?.restore(line[x], prev[x], next[x], line[max(0,x-1)], line[min(w-1,x+1)])
-                ?: line[x]
-            val processed = tone.render(rgb, background[x], (alpha[x] and 255)/255f)
+            val processed = if (soft != null) {
+                val rgb = soft.render(line[x], prev[x], next[x], line[max(0,x-1)], line[min(w-1,x+1)])
+                soft.composite(rgb, background[x], alpha[x] and 255)
+            } else {
+                val rgb = filter?.restore(line[x], prev[x], next[x], line[max(0,x-1)], line[min(w-1,x+1)])
+                    ?: line[x]
+                checkNotNull(tone).render(rgb, background[x], (alpha[x] and 255)/255f)
+            }
             output[x] = renderer?.render(processed,x,y) ?: processed
         }
         photo.setPixels(output,0,w,0,y,w,1)

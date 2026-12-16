@@ -60,20 +60,23 @@ private fun EditTab.previews(): List<Look> = when (this) {
 // One frozen source and one engine per editor. A queued slider update runs
 // between thumbnails. Conflation drops stale slider values during a drag.
 @Composable
-private fun rememberFrames(source: Bitmap?, choice: () -> Look, page: () -> EditTab): LookFrames {
+private fun rememberFrames(source: Bitmap?, soft: SoftPreview?, choice: () -> Look, page: () -> EditTab): LookFrames {
     val context = LocalContext.current.applicationContext
-    val frames = remember(source) { LookFrames() }
+    val frames = remember(source, soft) { LookFrames() }
     val currentChoice by rememberUpdatedState(choice)
     val currentPage by rememberUpdatedState(page)
-    LaunchedEffect(source) {
+    LaunchedEffect(source, soft) {
         if (source == null) return@LaunchedEffect
         try {
-            val bitmap = withContext(Dispatchers.Default) {
+            val original = withContext(Dispatchers.Default) {
                 val small = source.scaledTo(640)
                 if (small.config == Bitmap.Config.HARDWARE)
                     checkNotNull(small.copy(Bitmap.Config.ARGB_8888, false)) else small
             }
-            frames.original = bitmap.asImageBitmap()
+            frames.original = original.asImageBitmap()
+            val bitmap = withContext(Dispatchers.Default) { soft?.prepare(context, original) ?: original }
+            // A new edit enables enhanced copies. Reset alone preserves the previous setting.
+            val unstyled = if (soft?.enhanced == false) original else bitmap
             val engine = withContext(Dispatchers.Default) { EditPreview(context, bitmap) }
             val lock = Mutex()
             coroutineScope {
@@ -81,7 +84,7 @@ private fun rememberFrames(source: Bitmap?, choice: () -> Look, page: () -> Edit
                     snapshotFlow { currentChoice() }.conflate().collect { look ->
                         frames.current = lock.withLock {
                             withContext(Dispatchers.Default) {
-                                val output = if (look.hasEdits) engine.render(look) else bitmap
+                                val output = if (look.hasEdits) engine.render(look) else unstyled
                                 RenderedLook(look, output.asImageBitmap(),
                                     face = if (look.hasRetouch) engine.faceStatus() else "",
                                     filter = if (look.filter == PhotoFilter.AUTO && look.hasFilter)
@@ -100,9 +103,9 @@ private fun rememberFrames(source: Bitmap?, choice: () -> Look, page: () -> Edit
                         if (preset in frames.thumbnails) continue
                         frames.thumbnails[preset] = lock.withLock {
                             withContext(Dispatchers.Default) {
-                                val rendered = if (preset.hasEdits) engine.render(preset) else bitmap
+                                val rendered = if (preset.hasEdits) engine.render(preset) else unstyled
                                 val thumb = rendered.scaledTo(160)
-                                if (rendered !== bitmap && thumb !== rendered) rendered.recycle()
+                                if (preset.hasEdits && thumb !== rendered) rendered.recycle()
                                 thumb.asImageBitmap()
                             }
                         }
@@ -122,12 +125,13 @@ private fun rememberFrames(source: Bitmap?, choice: () -> Look, page: () -> Edit
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun LookPicker(
-    initial: Look, source: Bitmap?, editing: Boolean = false, close: () -> Unit, apply: (Look) -> Unit
+    initial: Look, source: Bitmap?, editing: Boolean = false, soft: SoftPreview? = null,
+    close: () -> Unit, apply: (Look) -> Unit
 ) {
     var choice by remember(initial) { mutableStateOf(initial.normalized()) }
     var page by remember { mutableStateOf(EditTab.STYLES) }
     var compare by remember { mutableStateOf(false) }
-    val frames = rememberFrames(source, { choice }, { page })
+    val frames = rememberFrames(source, if (editing) null else soft, { choice }, { page })
     fun change(next: Look) {
         compare = false
         choice = next

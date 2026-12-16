@@ -1,5 +1,7 @@
 # How Luma chooses camera skills
 
+Start with **Soft light** to see the default enhanced photo path. The model adjusts tone and grain together. The graph withholds the separate tone and noise passes to avoid processing the image twice. The other examples keep Soft light off to illustrate individual skills.
+
 Compare **Portrait retouch** with **Subject moved away**. Only the final photograph can enable face retouch. Then compare **Muted landscape** with **Protect skin tones**. Auto chooses Chrome for muted scenery and skips it for a face in the same light. **Edit a Pro JPEG** illustrates how a filter can be applied after capture while preserving the camera files.
 
 Try **Steady night scene** and **Person in low light** in the offline viewer. The two scenes have the same lighting. A recent face changes the second decision to a single exposure, reducing the chance of a double image. To compare another pair, select **Backlit window**, choose **AI noise reduction**, enable **Trace inputs**, then advance to **HDR fallback**. When the extra frames fail alignment, the graph allows the noise check on the first exposure.
@@ -10,7 +12,7 @@ From the repository root, run the following command using the [Android build pre
 
     ./gradlew :app:testDebugUnitTest --tests 'studio.luma.DecisionReportTest'
 
-Open `app/build/reports/luma-decisions.html` in a browser. It works offline. The 22 examples use the Android decision code with simulated observations, settings, frame alignment results, colour samples and face checks. A filled dot means a condition was met or a skill was enabled. The camera can still reject a request, and a model may decide to skip a particular image. The examples measure neither image quality nor capture speed.
+Open `app/build/reports/luma-decisions.html` in a browser. It works offline. The 23 examples use the Android decision code with simulated observations, settings, frame alignment results, colour samples and face checks. A filled dot means a condition was met or a skill was enabled. The camera can still reject a request, and a model may decide to skip a particular image. The examples measure neither image quality nor capture speed.
 
 ## Inputs and priorities
 
@@ -21,7 +23,7 @@ Compare **Protect highlights** with **Keep manual exposure** to see how the came
 | Starting the preview, changing cameras, zooming or missing a sample for over one second | Discard old observations. Automatic bursts wait for new evidence. |
 | Recent movement | Hold off automatic bursts for 1.8 seconds. Request the fixed 30 fps auto-exposure range in Photo where supported. |
 | Focus tap | Give manual focus priority over face metering and Auto Night for six seconds. |
-| Device HDR, Night or Portrait extension active | Let the phone handle capture. Skip Luma stacking, software tone and noise filtering. Requested styles, face retouch and filters can still run on a copy. |
+| Device HDR, Night or Portrait extension active | Let the phone handle capture. Skip Luma stacking. Soft light and requested edits can run on a separate copy. |
 | Pro mode | Retain camera output. Use RAW + JPEG only when bound. DNG development requires RAW and user opt-in. |
 | Exposure advice | In standard Photo, the framing coach shows a hint after two steady samples agree. Suppress it for manual EV, focus priority, a recent face, bursts and flash. Never move the slider automatically. |
 | HDR spacing | For Auto HDR the model chooses each offset separately. Forced HDR and missing estimates retain the standard ±1.33 EV target. Lens limits take priority. |
@@ -30,15 +32,16 @@ Compare **Protect highlights** with **Keep manual exposure** to see how the came
 | Three steady samples with mean luminance below 58 on a 0–255 scale | If Auto Night is enabled, require a successful face check within 2.4 seconds and no recent face. A positive detection lasts 2.4 seconds even if the next check misses it. HDR has priority. |
 | Explicit software Night | Request three equal exposures. No automatic scene threshold is needed. |
 | Software Portrait with blur | Use the person mask. Try AI depth only if enabled, the phone is not classified as low RAM and the heap limit is at least 192 MiB. Keep the mask if depth fails. |
-| HDR alignment succeeds | Fusion handles tone. Skip extra tone mapping and noise filtering. |
+| HDR alignment succeeds | Fusion handles the bracket. Skip the older tone and noise passes. Soft light can process the merged result. |
 | No extra frames align | Use the base frame. Reevaluate tone and filtering with the frozen settings. |
 
 ## Edit decisions
 
-An edit recipe holds a style and strength, independent balance and face retouch strengths and a filter and intensity. The graph has 29 nodes in total. These decisions govern image edits.
+An edit recipe holds a style and strength, independent balance and face retouch strengths and a filter and intensity. The graph has 30 nodes in total. These decisions govern image edits.
 
 | Decision | Input and outcome |
 | --- | --- |
+| Soft light | With enhancements enabled, apply [automatic tone and grain control](training/soft/README.md) to the Photo, Night or Portrait copy before style and filter. The photo noise switch can disable smoothing separately. Pro, review edits and the original JPEG bypass this stage. CINE video uses the same model in its own renderer. |
 | Edit copy | A nonempty enabled recipe permits a copy in Photo, Night or Portrait. Explicit edits in review use an independent recipe and skip the capture passes. |
 | Check saved frame | Run one face check on an upright thumbnail for retouch or an Auto filter. Manual filters and styles require no such check. |
 | Face in photo | Use only detection on the photograph for this decision. Distinguish an unavailable check from a successful check with no face. |

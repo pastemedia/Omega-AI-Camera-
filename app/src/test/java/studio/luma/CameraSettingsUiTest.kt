@@ -19,6 +19,54 @@ import org.robolectric.annotation.GraphicsMode
 class CameraSettingsUiTest {
     @get:Rule val compose = createAndroidComposeRule<MainActivity>()
 
+    @Test fun softLightIsSharedByEnhancedPhotosAndCineButLeavesStandardAndProAlone() {
+        with(compose) {
+            val lens = runOnUiThread { Lens(activity).apply { restoreCameraSettings() } }
+            try {
+                runOnUiThread {
+                    activity.setContent {
+                        MaterialTheme { CameraSettings(lens, rememberGuidePrefs()) {} }
+                    }
+                }
+                fun light() = onNodeWithText("Soft light")
+                light().performScrollTo().assertIsOn()
+                onNodeWithText("AI noise reduction").performScrollTo().performClick()
+                light().performScrollTo().assertIsOn()
+                onNodeWithText("Save enhanced copy").performScrollTo().performClick()
+                light().assertDoesNotExist()
+                runOnIdle { lens.mode = Mode.VIDEO }
+                light().performScrollTo().assertIsNotEnabled().assertIsOff()
+                onNodeWithText("tap STD", substring = true).assertExists()
+                onNodeWithText("AI noise reduction").assertDoesNotExist()
+                runOnIdle { lens.video.graded = true }
+                light().performScrollTo().assertIsEnabled().assertIsOn().performClick()
+                light().assertIsOff()
+                runOnIdle {
+                    val restored = Lens(activity)
+                    try {
+                        restored.restoreCameraSettings()
+                        assertFalse(restored.softLight)
+                        assertFalse(restored.denoiseEnabled)
+                        assertFalse(restored.enhance)
+                    } finally {
+                        restored.close()
+                    }
+                    lens.mode = Mode.PORTRAIT
+                }
+                light().assertDoesNotExist()
+                onNodeWithText("Apply Soft light and edits").performScrollTo().performClick()
+                light().performScrollTo().assertIsOff().performClick()
+                onNodeWithText("AI noise reduction").assertIsOff()
+                runOnIdle { lens.mode = Mode.NIGHT }
+                light().performScrollTo().assertIsOn()
+                runOnIdle { lens.mode = Mode.PRO }
+                light().assertDoesNotExist()
+            } finally {
+                runOnUiThread { lens.close() }
+            }
+        }
+    }
+
     @Test fun autoNightIsOptInAndRemembersTheChoiceWhenHidden() {
         with(compose) {
             val lens = runOnUiThread { Lens(activity).apply { restoreCameraSettings() } }

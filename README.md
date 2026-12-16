@@ -1,4 +1,4 @@
-# Luma AI Camera 3.6
+# Luma AI Camera 3.7
 
 | Credit | Details |
 | --- | --- |
@@ -10,9 +10,19 @@ Luma is a photo and video camera for Android 10 or newer. Open **About Luma** on
 
 ## Install
 
-Open `Luma-3.6-debug.apk` on the phone and select **Install** or **Update**. If Android asks, allow installs from that file manager temporarily and disable the permission afterwards. This is a debug build for evaluation. Developers can also use `adb install -r Luma-3.6-debug.apk`. The package name is `studio.luma.camera`. Locally rebuilt APKs may use a different signing key.
+Open `Luma-3.7-debug.apk` on the phone and select **Install** or **Update**. If Android asks, allow installs from that file manager temporarily and disable the permission afterwards. This is a debug build for evaluation. Developers can also use `adb install -r Luma-3.7-debug.apk`. The package name is `studio.luma.camera`. Locally rebuilt APKs may use a different signing key.
 
-## Record video in version 3.6
+## Automatic Soft light
+
+**Soft light** starts on. One setting controls enhanced photos and CINE video. The model estimates brightness and grain on the phone. Luma lifts midtones, softens contrast and smooths similar neighbouring pixels. Large colour differences reduce the smoothing across edges. You can switch it off in camera settings for deliberately dark shots, bright scenes that look washed out or a closer match to the original.
+
+- **Photo, Night and Portrait** keep the camera JPEG. Leave **Save enhanced copy** on in Photo or **Apply Soft light and edits** on in Night and Portrait. The adjustment works on copies made from a single exposure, a merged burst or the phone’s own HDR, Night or Portrait processing. In **Camera looks**, tap **Original** to compare a frozen preview. The saved result uses a fresh estimate at working resolution. Check **Why this shot** for what ran. Choose Natural for a clean look. Film deliberately adds grain.
+- **CINE** applies the look to both the preview and the saved clip. Change the setting before recording. Luma adjusts brightness and grain reduction gradually without blending moving subjects across frames. **STD** bypasses the effect.
+- **Pro, RAW and review edits** keep their existing processing. Editing a previously enhanced JPEG does not apply Soft light again.
+
+The [Soft light training report](training/soft/README.md) describes the 19,728 training examples, controlled tests with simulated noise, bright-scene limitations and reproduction steps.
+
+## Record video
 
 1. Tap **Video** beside **Photo**. **CINE** starts on when supported. It adds a soft film curve, slightly cooler shadows, warm highlights and learned smoothing of exposure and colour changes. The preview and saved clip use the same effect. Tap **CINE** to switch to **STD** for the phone’s usual SDR processing.
 2. Sound starts off. Tap the microphone before recording to opt in and grant microphone access. A crossed-out microphone means silent video.
@@ -50,23 +60,21 @@ Four small models add exposure advice, variable Auto HDR exposures, Auto balance
 
 ## Camera decisions
 
-**Contextual camera decisions** run entirely on the phone. A 29-node decision graph combines recent light, contrast, movement and face checks with your settings and camera capabilities. The shutter locks those choices for the burst. When the frames arrive, Luma checks which images aligned before deciding whether to apply tone mapping and noise reduction. The rules use the existing on-device models and do not learn from your photos.
+**Contextual camera decisions** run entirely on the phone. A 30-node decision graph combines recent light, contrast, movement and face checks with your settings and camera capabilities. The shutter locks those choices for the burst. When the frames arrive, Luma checks which images aligned before deciding whether to apply tone mapping and noise reduction. The rules use the existing on-device models and do not learn from your photos.
 
 **Auto Night** is off by default. In **Photo**, turn on **Save enhanced copy**, turn off **Device HDR** if shown and set **Luma HDR** to **Auto** or **Off** if available. Enable **Auto Night** and hold steady in a dim scene. After three dark samples and a recent check that found no face, Luma can request three frames at the same exposure setting. The viewfinder shows **Auto Night • Hold steady**. Movement, a recent face, flash or a recent focus tap can prevent the burst. HDR has priority when both qualify. You can still choose **Night** yourself.
 
 **Why this shot** appears when you tap the latest photo. It explains the capture choice, the number of usable frames for a burst, relevant processing decisions and the files saved. These notes stay in memory for the latest shot of the session. Luma omits them from shared images.
 
-See [how Luma chooses camera skills](DECISIONS.md) to trace 22 simulated scenes in the offline viewer.
+See [how Luma chooses camera skills](DECISIONS.md) to trace 23 simulated scenes in the offline viewer.
 
 ## AI noise reduction
 
-**AI noise reduction** runs offline on enhanced Photo, Night and Portrait copies processed by Luma. The new model samples small regions at the working resolution, estimates remaining grain and smooths noisy pixels while protecting edges. In Night mode it acts after frame stacking. The algorithm can bypass scenes with low estimated noise or coherent fine textures. The original JPEG is always preserved.
+**AI noise reduction** starts on and controls grain smoothing for photos. Switch it off to keep the Soft light tone curve without its grain smoothing. This choice is independent of CINE video. The app remembers both switches.
 
-To compare results, tap the settings sliders and switch **AI noise reduction** off or on. It starts on and remembers your choice. If the setting is hidden, select Photo, enable **Save enhanced copy** and turn off **Device HDR** if shown. Turn off **Luma HDR** and **Auto Night** to test a single exposure. Manufacturer modes, successfully merged HDR exposures and Pro captures skip this filter. When the filter is off, Luma still applies any selected tone, portrait and style processing.
+With **Soft light** off, Luma uses the earlier [photo denoiser](training/README.md) for eligible software copies. It checks for grain at the working resolution after any Night stacking. Manufacturer modes, successful HDR merges and Pro captures skip that denoiser. For a single-exposure comparison, select Photo, enable **Save enhanced copy** and turn off **Device HDR**, **Luma HDR** and **Auto Night** where available.
 
 **Auto HDR and Night** now account for brightness changes and local motion. When combining frames, Luma checks for ambiguous alignment and can discard extra exposures instead of risking double edges.
-
-See [training data, evaluation, limitations and reproduction steps](training/README.md). The new denoiser is separate from the unchanged depth and style models. No personal photos were used for training.
 
 ## Camera controls
 
@@ -144,3 +152,4 @@ Luma uses Kotlin, Jetpack Compose, CameraX, Camera2 interop, bundled ML Kit mode
 14. Compare CINE and STD on front and back lenses. Switch from manual Pro exposure to Video and verify automatic exposure and focus resume. Check portrait and landscape files, framing, rotation, stabilization crop, saved colours, audio sync, duration, presentation timestamps and dropped frames on several phones.
 15. Try denied and revoked microphone access, recording without sound, repeated stop, interruptions, low storage and playback. Confirm that no recording continues in the background. Test a long take for thermal throttling and encoder backpressure. Check that a failed Cinema effect returns to standard recording and that Photo mode still works.
 16. Record neutral charts, backlit faces, pans across mixed lighting, deliberate exposure changes, flickering light and fast movement. Inspect colour shifts, skin tones and clipped details in exported files. Compare matched takes with independent viewers before drawing conclusions about image quality.
+17. Toggle Soft light and check persistence across Photo, Night, Portrait and CINE. Compare the original, frozen preview and enhanced copy of a dim textured subject, a bright sky and a backlit face. Test motion, cuts, a focus tap and a slow pan from shadows into daylight. Inspect the recorded file for exposure pumping, detail loss, dropped frames and heating. Verify STD and Pro bypass the adjustment.

@@ -10,6 +10,7 @@ import android.opengl.GLES20.*
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.Looper
+import android.util.Size
 import android.view.Surface
 import androidx.camera.core.CameraEffect
 import androidx.camera.core.SurfaceOutput
@@ -23,6 +24,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 /** CameraX shares the graded stream between the viewfinder and the encoder. */
 internal class CinemaEffect(
     private val grade: CinemaGrade,
+    private val soft: SoftVideo?,
     private val onFailure: (Throwable) -> Unit
 ) : SurfaceProcessor, AutoCloseable {
     private val thread = HandlerThread("LumaCinema").apply { start() }
@@ -37,7 +39,7 @@ internal class CinemaEffect(
     ) {}
 
     // All EGL, model and surface state is confined to the render thread.
-    private val gl = CinemaGl()
+    private val gl = CinemaGl(soft != null)
     private val outputs = mutableMapOf<SurfaceOutput, EGLSurface>()
     private val inputs = linkedSetOf<SurfaceTexture>()
     private val cameraMatrix = FloatArray(16)
@@ -46,7 +48,10 @@ internal class CinemaEffect(
     private var draining = false
 
     fun reframe() {
-        if (!stopping.get()) handler.post { grade.reframe() }
+        if (!stopping.get()) handler.post {
+            grade.reframe()
+            soft?.reframe()
+        }
     }
 
     override fun onInputSurface(request: SurfaceRequest) {
@@ -59,10 +64,11 @@ internal class CinemaEffect(
         try {
             gl.initialize()
             val texture = gl.createTexture()
+            val size = request.resolution
             stream = SurfaceTexture(texture)
-            stream.setDefaultBufferSize(request.resolution.width, request.resolution.height)
+            stream.setDefaultBufferSize(size.width, size.height)
             surface = Surface(stream)
-            stream.setOnFrameAvailableListener({ frame(texture, it) }, handler)
+            stream.setOnFrameAvailableListener({ frame(texture, size, it) }, handler)
             inputs.add(stream)
             request.provideSurface(surface, executor) {
                 inputs.remove(stream)
@@ -102,7 +108,7 @@ internal class CinemaEffect(
         output.close()
     }
 
-    private fun frame(texture: Int, stream: SurfaceTexture) {
+    private fun frame(texture: Int, size: Size, stream: SurfaceTexture) {
         if (stopping.get() || stream.isReleased) return
         try {
             stream.updateTexImage()
@@ -110,15 +116,18 @@ internal class CinemaEffect(
             if (inputs.lastOrNull() !== stream || outputs.isEmpty()) return
             val time = stream.timestamp
             stream.getTransformMatrix(cameraMatrix)
-            glBindTexture(GL_TEXTURE_EXTERNAL_OES, texture)
+            gl.bindInput(texture, size)
             if (lastSample < 0 || time < lastSample || time - lastSample >= 160_000_000L) {
-                grade.sample(gl.sample(cameraMatrix), time)
+                val rgba = gl.sample(cameraMatrix)
+                grade.sample(rgba, time)
+                soft?.sample(rgba, time)
                 lastSample = time
             }
             val params = grade.params(time)
+            val softParams = soft?.params(time)
             for ((output, window) in outputs) {
                 output.updateTransformMatrix(transform, cameraMatrix)
-                gl.present(window, output.size.width, output.size.height, transform, params, time)
+                gl.present(window, output.size, transform, params, softParams, time)
             }
         } catch (e: RuntimeException) {
             stop(e)
@@ -148,7 +157,7 @@ private const val SAMPLE_WIDTH = 32
 private const val SAMPLE_HEIGHT = 18
 
 /** Private SDR EGL context. Only the small ungraded pbuffer crosses to the CPU. */
-private class CinemaGl {
+private class CinemaGl(private val softEnabled: Boolean) {
     private var display = EGL_NO_DISPLAY
     private lateinit var config: EGLConfig
     private var context = EGL_NO_CONTEXT
@@ -159,6 +168,8 @@ private class CinemaGl {
         .apply { put(floatArrayOf(-1f, -1f, 1f, -1f, -1f, 1f, 1f, 1f)); rewind() }
     private var matrix = -1
     private var params = -1
+    private var softParams = -1
+    private var texel = -1
     private var raw = -1
 
     fun initialize() {
@@ -193,7 +204,8 @@ private class CinemaGl {
             glDeleteShader(shader)
         }
         attachShader(GL_VERTEX_SHADER, VERTEX)
-        attachShader(GL_FRAGMENT_SHADER, FRAGMENT)
+        // Compile out all neighbourhood taps when Soft light is disabled.
+        attachShader(GL_FRAGMENT_SHADER, if (softEnabled) "#define SOFT_LIGHT\n$FRAGMENT" else FRAGMENT)
         glBindAttribLocation(program, 0, "aPosition")
         glLinkProgram(program)
         val linked = IntArray(1)
@@ -202,6 +214,11 @@ private class CinemaGl {
         glUseProgram(program)
         matrix = glGetUniformLocation(program, "uTransform")
         params = glGetUniformLocation(program, "uGrade")
+        if (softEnabled) {
+            softParams = glGetUniformLocation(program, "uSoft")
+            texel = glGetUniformLocation(program, "uTexel")
+            check(softParams >= 0 && texel >= 0) { "Missing Soft light uniforms" }
+        }
         raw = glGetUniformLocation(program, "uRaw")
         glUniform1i(glGetUniformLocation(program, "uCamera"), 0)
         glEnableVertexAttribArray(0)
@@ -239,12 +256,20 @@ private class CinemaGl {
         current = surface
     }
 
+    fun bindInput(texture: Int, size: Size) {
+        glBindTexture(GL_TEXTURE_EXTERNAL_OES, texture)
+        // Offsets in camera texture axes, independent of the output rotation and size.
+        if (softEnabled) glUniform2f(texel, 1f / size.width, 1f / size.height)
+    }
+
     fun sample(transform: FloatArray): ByteBuffer {
         select(pbuffer)
         glViewport(0, 0, SAMPLE_WIDTH, SAMPLE_HEIGHT)
         glUniformMatrix4fv(matrix, 1, false, transform, 0)
         glUniform1i(raw, 1)
+        if (softEnabled) glDisable(GL_DITHER) // Preserve the packed measurement byte.
         glDrawArrays(GL_TRIANGLE_STRIP, 0, 4)
+        if (softEnabled) glEnable(GL_DITHER)
         pixels.clear()
         glReadPixels(0, 0, SAMPLE_WIDTH, SAMPLE_HEIGHT, GL_RGBA, GL_UNSIGNED_BYTE, pixels)
         pixels.rewind()
@@ -252,12 +277,14 @@ private class CinemaGl {
         return pixels
     }
 
-    fun present(window: EGLSurface, width: Int, height: Int, transform: FloatArray, grade: FloatArray, time: Long) {
+    fun present(window: EGLSurface, size: Size, transform: FloatArray,
+                grade: FloatArray, soft: FloatArray?, time: Long) {
         select(window)
-        glViewport(0, 0, width, height)
+        glViewport(0, 0, size.width, size.height)
         glUniformMatrix4fv(matrix, 1, false, transform, 0)
         glUniform1i(raw, 0)
         glUniform4fv(params, 1, grade, 0)
+        if (soft != null) glUniform3fv(softParams, 1, soft, 0)
         glDrawArrays(GL_TRIANGLE_STRIP, 0, 4)
         check(glGetError() == GL_NO_ERROR)
         check(EGLExt.eglPresentationTimeANDROID(display, window, time))
@@ -292,8 +319,56 @@ private const val FRAGMENT = """
     uniform vec4 uGrade;
     uniform bool uRaw;
     ${CinemaGrade.GLSL}
+
+    #ifdef SOFT_LIGHT
+    uniform vec2 uTexel;
+    uniform vec3 uSoft; // shadow lift, noise sigma, smoothing strength
+
+    float luma8(vec3 rgb) {
+        vec3 bytes = floor(rgb * 255.0 + 0.5);
+        return floor(dot(bytes, vec3(77.0, 150.0, 29.0)) / 256.0);
+    }
+
+    // The five low bits measure centre residual and the high three measure edges.
+    float measurement(vec3 c, vec3 n, vec3 s, vec3 w, vec3 e) {
+        float yn = luma8(n), ys = luma8(s), yw = luma8(w), ye = luma8(e);
+        float detail = min(31.0, floor(abs(luma8(c) - 0.25*(yn + ys + yw + ye)) + 0.5));
+        float gradient = min(7.0, floor((abs(yn - ys) + abs(yw - ye)) / 8.0));
+        return (detail + 32.0*gradient) / 255.0;
+    }
+
+    vec3 weightedDelta(vec3 delta, float scale) {
+        vec3 d = abs(delta);
+        float k = max(max(d.r, d.g), d.b) * scale;
+        float k2 = k * k;
+        return delta / (1.0 + k2*k2);
+    }
+    #endif
+
     void main() {
         vec3 rgb = texture2D(uCamera, vTexture).rgb;
-        gl_FragColor = vec4(uRaw ? rgb : cinema(rgb, uGrade), 1.0);
+        float alpha = 1.0;
+        #ifdef SOFT_LIGHT
+        if (uRaw || uSoft.z > 0.0) {
+            vec2 dy = vec2(0.0, uTexel.y);
+            vec2 dx = vec2(uTexel.x, 0.0);
+            // At 1080p the 32 x 18 grid falls between texels. Measure the noise
+            // on pixel centres, keeping the linear RGB sample for CinemaGrade.
+            vec2 pos = uRaw ? (floor(vTexture / uTexel + 0.001) + 0.5) * uTexel : vTexture;
+            vec3 n = texture2D(uCamera, pos + dy).rgb;
+            vec3 s = texture2D(uCamera, pos - dy).rgb;
+            vec3 w = texture2D(uCamera, pos - dx).rgb;
+            vec3 e = texture2D(uCamera, pos + dx).rgb;
+            if (uRaw) {
+                alpha = measurement(texture2D(uCamera, pos).rgb, n, s, w, e);
+            } else {
+                float scale = 255.0 / (8.0 + 2.6*uSoft.y);
+                rgb += 0.25*uSoft.z*(weightedDelta(n-rgb, scale) + weightedDelta(s-rgb, scale)
+                                  + weightedDelta(w-rgb, scale) + weightedDelta(e-rgb, scale));
+            }
+        }
+        if (!uRaw) rgb += rgb*(1.0-rgb)*(uSoft.x*(1.30-0.65*rgb) + 0.12*(1.0-2.0*rgb));
+        #endif
+        gl_FragColor = vec4(uRaw ? rgb : cinema(rgb, uGrade), alpha);
     }
 """

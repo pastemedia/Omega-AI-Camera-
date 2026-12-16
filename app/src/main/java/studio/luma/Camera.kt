@@ -63,6 +63,7 @@ class Lens(val activity: MainActivity) {
     var deviceNight by mutableStateOf(true)
     var depthEnabled by mutableStateOf(true)
     var denoiseEnabled by mutableStateOf(true)
+    var softLight by mutableStateOf(true)
     val softwareCopyAvailable get() = softwareCopy(mode, deviceProcessing, enhance)
     var rawAvailable by mutableStateOf(false)
         private set
@@ -90,7 +91,7 @@ class Lens(val activity: MainActivity) {
             evStep = state?.exposureCompensationStep?.toFloat() ?: 0f,
             evRange = state?.exposureCompensationRange?.let { it.lower..it.upper } ?: IntRange.EMPTY,
             autoNight = autoNight, blur = blur, depth = depthEnabled, depthBudget = depthBudget,
-            denoise = denoiseEnabled, look = look, coaching = coaching, tapPriority = manual,
+            denoise = denoiseEnabled, softLight = softLight, look = look, coaching = coaching, tapPriority = manual,
             supportsFastAe = fastRange != null
         ))
     }
@@ -114,6 +115,13 @@ class Lens(val activity: MainActivity) {
         if (look.hasEdits) enhance = true
         look.save(prefs)
         persistCameraSettings()
+    }
+
+    fun chooseSoftLight(enabled: Boolean) {
+        if (busy || closed || video.active || softLight == enabled) return
+        softLight = enabled
+        persistCameraSettings()
+        if (mode == Mode.VIDEO && video.graded) bind()
     }
 
     var nativeBlur by mutableStateOf(false)
@@ -301,6 +309,8 @@ class Lens(val activity: MainActivity) {
         fastRange = null
         val ticket = session
         var recovering = false
+        val grade = if (preferCinema) CinemaGrade.load(activity) else null
+        val softModel = if (grade != null && softLight) SoftModel.load(activity) else null
         fun recover(graded: Boolean, failure: Throwable?) {
             if (recovering || closed || ticket != session) return
             recovering = true
@@ -328,7 +338,7 @@ class Lens(val activity: MainActivity) {
             if (grade != null) {
                 // An old effect can report a surface error after a lens switch or a retry.
                 lateinit var effect: CinemaEffect
-                effect = CinemaEffect(grade) { failure ->
+                effect = CinemaEffect(grade, softModel?.let(::SoftVideo)) { failure ->
                     if (cinemaEffect === effect) recover(true, failure)
                 }
                 cinemaEffect = effect
@@ -353,7 +363,6 @@ class Lens(val activity: MainActivity) {
             cancelVideoWatch = { state.removeObserver(watcher) }
             state.observe(activity, watcher)
         }
-        val grade = if (preferCinema) CinemaGrade.load(activity) else null
         runCatching {
             if (grade == null) start(null, false)
             else try {
@@ -368,6 +377,8 @@ class Lens(val activity: MainActivity) {
             start(null, false)
         }.onSuccess {
             if (preferCinema && !video.graded) message("Cinema unavailable. Using standard video.")
+            else if (video.graded && softLight && softModel == null)
+                message("Soft light unavailable. Using the regular Cinema look.")
         }.onFailure {
             android.util.Log.w("Luma", "Recording unavailable on this camera", it)
             releaseBinding()
