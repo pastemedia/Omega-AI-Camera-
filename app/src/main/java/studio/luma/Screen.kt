@@ -317,12 +317,13 @@ private fun BoxScope.FinderOverlay(
         } finally { dragging = false }
     })
     Guides(l,guides.grid,guides.horizon,guides.histogram,level)
-    if (l.coaching && ready && tap == null && (l.mode == Mode.AUTO || l.mode == Mode.PORTRAIT))
+    val plan = l.previewPlan
+    if (plan[Skill.COACH] && ready && tap == null)
         CoachOverlay(l.coach, if (guides.horizon) 0f else level)
     val evLabel = if (supportsEv && (l.ev != 0 || dragging)) "%+.1f EV".format(l.ev*exposure.exposureCompensationStep.toFloat()) else ""
-    val hint = l.scene?.hint(l.mode).orEmpty().takeUnless { l.effect.startsWith("HDR") }.orEmpty()
+    val hint = l.scene?.hint(l.mode).orEmpty().takeUnless { plan.frames > 1 || plan[Skill.DEVICE] }.orEmpty()
     val status = l.captureStatus.ifEmpty {
-        listOf(l.effect,evLabel.ifEmpty { hint }).filter(String::isNotEmpty).joinToString("  ·  ")
+        listOf(plan.effect,evLabel.ifEmpty { hint }).filter(String::isNotEmpty).joinToString("  ·  ")
     }
     if (status.isNotEmpty() && left == 0) {
         Text(status, Modifier.align(Alignment.TopCenter).padding(top=12.dp)

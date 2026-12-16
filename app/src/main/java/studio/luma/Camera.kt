@@ -20,9 +20,6 @@ import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import kotlin.math.*
 
-internal fun softwareCopy(mode: Mode, deviceProcessing: Boolean, enhance: Boolean) =
-    !deviceProcessing && mode != Mode.PRO && (mode != Mode.AUTO || enhance)
-
 private val worker = Executors.newSingleThreadExecutor()
 val wbNames = mapOf(1 to "Auto", 2 to "Tungsten", 3 to "Fluorescent", 5 to "Daylight", 6 to "Cloudy", 8 to "Shade")
 
@@ -58,6 +55,7 @@ class Lens(val activity: MainActivity) {
     var shot by mutableStateOf<Shot?>(null)
     var deviceProcessing by mutableStateOf(false)
         private set
+    var autoNight by mutableStateOf(false)
     var deviceNight by mutableStateOf(true)
     var depthEnabled by mutableStateOf(true)
     var denoiseEnabled by mutableStateOf(true)
@@ -68,19 +66,27 @@ class Lens(val activity: MainActivity) {
     var developDng by mutableStateOf(false)
     var captureStatus by mutableStateOf("")
         private set
-    val effect: String get() = when (mode) {
-        Mode.AUTO -> when {
-            deviceProcessing -> "Device HDR"
-            brackets().isNotEmpty() -> "HDR • Hold steady"
-            else -> ""
-        }
-        Mode.NIGHT -> if (deviceProcessing) "Night • Device" else "Night • 3 frames"
-        Mode.PORTRAIT -> when {
-            deviceProcessing -> "Portrait • Device"
-            depthEnabled && blur > 0 -> "Portrait • AI depth"
-            else -> "Portrait"
-        }
-        Mode.PRO -> if (rawAvailable && rawEnabled) "RAW + JPEG" else ""
+    private val history = SceneHistory()
+    private val depthBudget by lazy { depthFits(activity) }
+    private var evidence by mutableStateOf(SceneEvidence())
+    private var tapPriority by mutableStateOf(false)
+
+    // Cache the graph across viewfinder recompositions. At shutter release we
+    // check freshness again, even if no new frame has arrived to redraw the UI.
+    internal val previewPlan by derivedStateOf { plan(evidence, tapPriority) }
+
+    private fun plan(scene: SceneEvidence, manual: Boolean): CapturePlan {
+        val state = camera?.cameraInfo?.exposureState?.takeIf { it.isExposureCompensationSupported }
+        return CapturePlan.evaluate(CaptureInputs(
+            mode = mode, scene = scene, device = deviceProcessing, flash = flash,
+            rawBound = capture?.outputFormat == ImageCapture.OUTPUT_FORMAT_RAW_JPEG,
+            develop = developDng, enhance = enhance, hdr = softwareHdr, baseEv = ev,
+            evStep = state?.exposureCompensationStep?.toFloat() ?: 0f,
+            evRange = state?.exposureCompensationRange?.let { it.lower..it.upper } ?: IntRange.EMPTY,
+            autoNight = autoNight, blur = blur, depth = depthEnabled, depthBudget = depthBudget,
+            denoise = denoiseEnabled, look = look, coaching = coaching, tapPriority = manual,
+            supportsFastAe = fastRange != null
+        ))
     }
     val coach = CompositionCoach()
     private val prefs = activity.getSharedPreferences("capture", android.content.Context.MODE_PRIVATE)
@@ -107,15 +113,6 @@ class Lens(val activity: MainActivity) {
         persistCameraSettings()
     }
 
-    private fun brackets(): List<Int> {
-        val state = camera?.cameraInfo?.exposureState ?: return emptyList()
-        if (mode != Mode.AUTO || deviceProcessing || !enhance || !state.isExposureCompensationSupported)
-            return emptyList()
-        val range = state.exposureCompensationRange
-        return bracketIndices(ev, state.exposureCompensationStep.toFloat(), range.lower..range.upper,
-            softwareHdr, scene?.contrast == true, scene?.moving != false, flash)
-    }
-
     var nativeBlur by mutableStateOf(false)
     var extensionAvailable by mutableStateOf(false)
     var blur by mutableFloatStateOf(.58f)
@@ -138,7 +135,6 @@ class Lens(val activity: MainActivity) {
     private var detecting = false
     private var fastRange: Range<Int>? = null
     private var fastActive = false
-    private var motionUntil = 0L
     private var closed = false
     var face by mutableStateOf<RectF?>(null)
     private val main = activity.mainExecutor
@@ -173,6 +169,7 @@ class Lens(val activity: MainActivity) {
         session++
         stopAnalysis()
         manualUntil = 0L
+        tapPriority = false
         mode = target
         camera = null
         capture = null
@@ -220,7 +217,6 @@ class Lens(val activity: MainActivity) {
             val cam = p.bindToLifecycle(activity,selector,*bound)
             val info = Camera2CameraInfo.from(cam.cameraInfo)
             fastActive = false
-            motionUntil = 0L
             fastRange = if (!enabled && mode == Mode.AUTO)
                 info.getCameraCharacteristic(C.CONTROL_AE_AVAILABLE_TARGET_FPS_RANGES)
                     ?.firstOrNull { it.lower == 30 && it.upper == 30 }
@@ -303,9 +299,7 @@ class Lens(val activity: MainActivity) {
             zoomPending = true
             view.postOnAnimation(applyZoom)
         }
-        sampleGeneration++
-        face = null
-        previousFocus = null
+        stopAnalysis()
         nextFace = SystemClock.elapsedRealtime() + 400
     }
 
@@ -315,6 +309,7 @@ class Lens(val activity: MainActivity) {
         if (manual) {
             previousFocus = null
             manualUntil = SystemClock.elapsedRealtime()+6000
+            tapPriority = true
             face = null
         }
         val point = view.meteringPointFactory.createPoint(x,y)
@@ -341,6 +336,8 @@ class Lens(val activity: MainActivity) {
     fun stopAnalysis() {
         sampleGeneration++
         sampler?.cancel()
+        history.reset()
+        evidence = SceneEvidence()
         face = null
         previousFocus = null
         focusAfter = 0L
@@ -350,7 +347,6 @@ class Lens(val activity: MainActivity) {
         coach.reset()
         if (fastActive) {
             fastActive = false
-            motionUntil = 0L
             camera?.let { Camera2CameraControl.from(it.cameraControl).clearCaptureRequestOptions() }
         }
     }
@@ -362,38 +358,46 @@ class Lens(val activity: MainActivity) {
         view.previewStreamState.value == PreviewView.StreamState.STREAMING
 
     fun analyse() {
-        if (camera == null || !live() || view.width == 0 || view.height == 0) return
-        val ticket = sampleGeneration
+        if (camera == null || busy || analysisPaused) return
         val now = SystemClock.elapsedRealtime()
+        if (!live() || view.width == 0 || view.height == 0) {
+            if (scene != null) stopAnalysis()
+            return
+        }
+        if (scene != null && !history.snapshot(now).fresh) stopAnalysis()
+        tapPriority = now < manualUntil
+        val ticket = sampleGeneration
         val faces = (mode == Mode.AUTO || mode == Mode.PORTRAIT) &&
             !detecting && now >= max(manualUntil, nextFace)
         val stream = sampler
         if (stream != null) {
             stream.request(view, faces) { result ->
-                main.execute { acceptSample(ticket, result) }
+                main.execute { acceptSample(ticket, now, result) }
             }
         } else {
-            runCatching { fallbackThumbnail(view, faces) }.getOrNull()?.let { acceptSample(ticket, it) }
+            runCatching { fallbackThumbnail(view, faces) }.getOrNull()?.let { acceptSample(ticket, now, it) }
         }
     }
 
-    private fun acceptSample(ticket: Int, sample: PreviewSample) {
+    private fun acceptSample(ticket: Int, requested: Long, sample: PreviewSample) {
         val cam = camera
-        if (cam == null || ticket != sampleGeneration || !live()) {
+        if (cam == null || ticket != sampleGeneration || !live() || SystemClock.elapsedRealtime() - requested > 1000L) {
             sample.bitmap?.recycle()
             return
         }
         val pixels = sample.pixels
-        val current = Scene(pixels, previous)
-        scene = current
-        if (coaching && (mode == Mode.AUTO || mode == Mode.PORTRAIT)) coach.update(pixels, current, face)
-        previous = pixels
         val now = SystemClock.elapsedRealtime()
+        val current = Scene(pixels, previous.takeIf { history.snapshot(now).fresh })
+        history.update(current, now)
+        evidence = history.snapshot(now)
+        scene = current
+        val decision = previewPlan
+        if (decision[Skill.COACH]) coach.update(pixels, current, face)
+        previous = pixels
         // A fixed 30 fps AE range limits long exposures on compatible cameras.
         fastRange?.let { range ->
-            if (current.moving) motionUntil = now + 1800
-            if (fastActive != (now < motionUntil)) {
-                fastActive = now < motionUntil
+            if (fastActive != decision[Skill.MOTION]) {
+                fastActive = decision[Skill.MOTION]
                 val request = CaptureRequestOptions.Builder()
                 if (fastActive) request.setCaptureRequestOption(R.CONTROL_AE_TARGET_FPS_RANGE,range)
                 Camera2CameraControl.from(cam.cameraControl).setCaptureRequestOptions(request.build())
@@ -416,7 +420,9 @@ class Lens(val activity: MainActivity) {
             detector.value.process(frame).addOnCompleteListener(main) { task ->
                 detecting = false
                 sample.bitmap?.recycle()
-                if (ticket != sampleGeneration || !live() || now < manualUntil) return@addOnCompleteListener
+                val delivered = SystemClock.elapsedRealtime()
+                if (ticket != sampleGeneration || !live() || now < manualUntil ||
+                    delivered - now > 1000L) return@addOnCompleteListener
                 val box = if (task.isSuccessful) task.result.maxByOrNull { it.boundingBox.width() }?.boundingBox else null
                 face = box?.let {
                     RectF(it.left.toFloat()/FACE_WIDTH, it.top.toFloat()/FACE_HEIGHT,
@@ -424,8 +430,10 @@ class Lens(val activity: MainActivity) {
                         .takeIf { r -> r.intersect(0f,0f,1f,1f) }
                 }
                 val currentFace = face
+                if (task.isSuccessful) history.observeFace(currentFace != null, delivered)
+                evidence = history.snapshot(delivered)
                 if (currentFace == null) previousFocus = null
-                else if (now >= focusAfter && needsFaceFocus(previousFocus, currentFace)) {
+                else if (previewPlan[Skill.METER] && now >= focusAfter && needsFaceFocus(previousFocus, currentFace)) {
                     previousFocus = currentFace
                     focusAfter = now + 3500
                     focus(currentFace.centerX()*view.width,currentFace.centerY()*view.height,false)
@@ -440,39 +448,37 @@ class Lens(val activity: MainActivity) {
 
     fun shoot(rotation: Int) {
         val image = capture ?: return
-        if (busy || !canCapture()) return
+        if (busy || analysisPaused || !canCapture()) return
         if (zoomPending) {
             view.removeCallbacks(applyZoom)
             applyZoom.run()
         }
+        val now = SystemClock.elapsedRealtime()
+        val decision = plan(if (live()) history.snapshot(now) else SceneEvidence(), now < manualUntil)
         sampleGeneration++
         busy = true
-        val selected = mode
-        val amount = blur
-        val useDepth = depthEnabled
-        val useDevice = deviceProcessing
-        val chosen = if (enhance && selected != Mode.PRO && look.strength > 0f) look else null
-        val useSoftware = softwareCopyAvailable
-        val process = chosen != null || useSoftware
-        val useDenoise = useSoftware && denoiseEnabled
         image.targetRotation = rotation
-        val flashMode = if (flash) ImageCapture.FLASH_MODE_ON else ImageCapture.FLASH_MODE_OFF
+        val flashMode = if (decision[Skill.FLASH]) ImageCapture.FLASH_MODE_ON else ImageCapture.FLASH_MODE_OFF
         if (image.flashMode != flashMode) image.flashMode = flashMode
 
         fun finish(result: Result<Shot>, failure: String) {
             captureStatus = ""
             busy = false
             if (closed) return
-            result.onSuccess { shot = it; message(it.message) }
+            stopAnalysis()
+            result.onSuccess {
+                shot = if (it.decisions.isEmpty()) it.copy(decisions = decision.notes(it.message)) else it
+                message(it.message)
+            }
                 .onFailure {
                     android.util.Log.w("Luma",failure,it)
                     message(failure)
                 }
         }
 
-        if (image.outputFormat == ImageCapture.OUTPUT_FORMAT_RAW_JPEG) {
+        if (decision[Skill.RAW]) {
             captureStatus = "Saving RAW + JPEG"
-            takeRawPair(image, activity, worker, developDng) { result ->
+            takeRawPair(image, activity, worker, decision[Skill.DEVELOP]) { result ->
                 finish(result, "RAW capture failed. Try again in JPEG.")
                 if (result.isFailure && !closed) {
                     rawEnabled = false
@@ -483,19 +489,18 @@ class Lens(val activity: MainActivity) {
             return
         }
 
-        val bracket = brackets()
-        val baseEv = ev
+        val bracket = decision.bracket
+        val baseEv = decision.input.baseEv
         val control = camera?.cameraControl
-        val count = if (selected == Mode.NIGHT && !useDevice) 3 else 1 + bracket.size
+        val count = decision.frames
         val frames = mutableListOf<File>()
         val context = activity.applicationContext
         fun saveFrames() {
             if (bracket.isNotEmpty()) runCatching { control?.setExposureCompensationIndex(baseEv) }
-            captureStatus = if (process) "Processing" else "Saving"
+            captureStatus = if (decision.makeCopy) "Processing" else "Saving"
             worker.execute {
                 val result = runCatching {
-                    savePhoto(context, frames.first(), selected, amount, process, frames.drop(1), useDepth,
-                        chosen, useDevice, bracket.isNotEmpty(), denoise = useDenoise)
+                    savePhoto(context, frames.first(), frames.drop(1), decision)
                 }
                 frames.forEach { it.delete() }
                 main.execute { finish(result, "Could not save photo. Check storage.") }

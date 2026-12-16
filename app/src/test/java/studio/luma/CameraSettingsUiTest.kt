@@ -19,6 +19,43 @@ import org.robolectric.annotation.GraphicsMode
 class CameraSettingsUiTest {
     @get:Rule val compose = createAndroidComposeRule<MainActivity>()
 
+    @Test fun autoNightIsOptInAndRemembersTheChoiceWhenHidden() {
+        with(compose) {
+            val lens = runOnUiThread { Lens(activity).apply { restoreCameraSettings() } }
+            try {
+                runOnUiThread {
+                    activity.setContent {
+                        MaterialTheme { CameraSettings(lens, rememberGuidePrefs()) {} }
+                    }
+                }
+                fun night() = onNodeWithText("Auto Night")
+                night().performScrollTo().assertIsOff().performClick()
+                night().assertIsOn()
+                onNodeWithText("Why this shot", substring = true).assertExists()
+                runOnIdle { lens.softwareHdr = HdrMode.ON }
+                night().assertDoesNotExist()
+                runOnIdle { lens.softwareHdr = HdrMode.OFF; lens.mode = Mode.NIGHT }
+                night().assertDoesNotExist()
+                runOnIdle { lens.mode = Mode.AUTO }
+                night().performScrollTo().assertIsOn()
+                onNodeWithText("Save enhanced copy").performScrollTo().performClick()
+                night().assertDoesNotExist()
+                runOnIdle {
+                    val restored = Lens(activity)
+                    try {
+                        restored.restoreCameraSettings()
+                        assertTrue(restored.autoNight)
+                        assertFalse(restored.enhance)
+                    } finally {
+                        restored.close()
+                    }
+                }
+            } finally {
+                runOnUiThread { lens.close() }
+            }
+        }
+    }
+
     @Test fun noiseReductionPersistsAcrossModesAndCameraSessions() {
         with(compose) {
             val lens = runOnUiThread { Lens(activity).apply { restoreCameraSettings() } }

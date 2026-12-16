@@ -21,6 +21,9 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
@@ -35,6 +38,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
 import kotlinx.coroutines.*
@@ -123,10 +127,13 @@ fun Review(shot: Shot, close: () -> Unit) {
     val context = LocalContext.current
     var original by remember(shot) { mutableStateOf(false) }
     var controls by remember(shot) { mutableStateOf(true) }
+    var showNotes by remember(shot) { mutableStateOf(false) }
     var retry by remember(shot) { mutableIntStateOf(0) }
     val previews = remember(shot) { mutableStateMapOf<Uri,ReviewImage>() }
     val comparison = shot.result != shot.original
     val uri = if (original) shot.original else shot.result
+    val extraRaw = shot.raw?.takeUnless { it == uri }
+    val hasNotes = shot.decisions.isNotEmpty()
     val processedTitle = if (shot.raw != null) "Developed" else shot.label
     val title = when (uri) {
         shot.raw -> "RAW"
@@ -154,7 +161,7 @@ fun Review(shot: Shot, close: () -> Unit) {
             Toast.makeText(context,"Unable to share this photo",Toast.LENGTH_SHORT).show()
         }
     }
-    BackHandler(onBack=close)
+    BackHandler { if (showNotes) showNotes = false else close() }
     var bounds by remember { mutableStateOf(IntSize.Zero) }
     var transform by remember(shot,bounds) { mutableStateOf(ReviewTransform()) }
     val scope = rememberCoroutineScope()
@@ -162,6 +169,7 @@ fun Review(shot: Shot, close: () -> Unit) {
     Box(
         Modifier.fillMaxSize().background(Color.Black).clipToBounds()
             .onSizeChanged { bounds = it }
+            .then(if (showNotes) Modifier.clearAndSetSemantics {} else Modifier)
             .semantics { paneTitle = "Photo review" }
             .pointerInput(Unit) { awaitPointerEventScope { while (true) awaitPointerEvent() } },
         contentAlignment=Alignment.Center
@@ -231,7 +239,7 @@ fun Review(shot: Shot, close: () -> Unit) {
                 ReviewAction(true,"Share photo") { share(uri) }
             }
         }
-        AnimatedVisibility(visible=(controls || bitmap == null) && (comparison || shot.raw != null && uri != shot.raw),
+        AnimatedVisibility(visible=(controls || bitmap == null) && (comparison || extraRaw != null || hasNotes),
             modifier=Modifier.align(Alignment.BottomCenter),enter=fadeIn(tween(150)),exit=fadeOut(tween(150))) {
             Column(Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(Color.Transparent,Color.Black)))
                 .padding(start=16.dp,end=16.dp,bottom=18.dp,top=36.dp),horizontalAlignment=Alignment.CenterHorizontally) {
@@ -251,8 +259,86 @@ fun Review(shot: Shot, close: () -> Unit) {
                         }
                     }
                 }
-                if (shot.raw != null && uri != shot.raw) {
-                    TextButton({share(shot.raw)}) { Text("Share DNG",color=gold) }
+                if (hasNotes || extraRaw != null) {
+                    Row(
+                        Modifier.fillMaxWidth().padding(top = if (comparison) 6.dp else 0.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        if (hasNotes) {
+                            TextButton(
+                                onClick = { showNotes = true },
+                                modifier = Modifier.weight(1f, fill = false).heightIn(min = 48.dp)
+                                    .semantics { contentDescription = "Why this shot" },
+                                colors = ButtonDefaults.textButtonColors(contentColor = gold)
+                            ) {
+                                Icon(Icons.Default.Info, null, Modifier.size(18.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("Why this shot", textAlign = TextAlign.Center)
+                            }
+                        }
+                        if (extraRaw != null) {
+                            TextButton({ share(extraRaw) }, Modifier.weight(1f, fill = false)) {
+                                Text("Share DNG", color = gold, textAlign = TextAlign.Center)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if (showNotes) DecisionSheet(shot.decisions) { showNotes = false }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun DecisionSheet(notes: List<CaptureNote>, dismiss: () -> Unit) {
+    ModalBottomSheet(
+        onDismissRequest = dismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = Color(0xff111113),
+        contentColor = Color.White,
+        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+        dragHandle = {
+            Box(Modifier.padding(top = 10.dp, bottom = 5.dp).size(38.dp, 5.dp)
+                .background(Color(0xff56565b), CircleShape))
+        }
+    ) {
+        Column(Modifier.fillMaxWidth().safeDrawingPadding()) {
+            Row(
+                Modifier.fillMaxWidth().padding(start = 20.dp, end = 10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("Why this shot", Modifier.weight(1f).semantics { heading() },
+                    fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
+                IconButton(onClick = dismiss) { Icon(Icons.Default.Close, "Close shot details") }
+            }
+            Column(
+                Modifier.weight(1f, fill = false).fillMaxWidth().verticalScroll(rememberScrollState())
+                    .padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 20.dp)
+            ) {
+                Column(Modifier.fillMaxWidth().background(Color(0xff242426), RoundedCornerShape(20.dp))
+                    .padding(horizontal = 16.dp, vertical = 4.dp)) {
+                    notes.forEachIndexed { index, note ->
+                        if (index > 0) HorizontalDivider(Modifier.padding(start = 42.dp), color = Color(0xff3c3c40))
+                        Row(Modifier.fillMaxWidth().padding(vertical = 16.dp)
+                            .semantics(mergeDescendants = true) {}) {
+                            Box(
+                                Modifier.sizeIn(minWidth = 30.dp, minHeight = 30.dp)
+                                    .background(gold.copy(alpha = .12f), CircleShape),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text((index + 1).toString(), color = gold, fontSize = 14.sp,
+                                    fontWeight = FontWeight.SemiBold)
+                            }
+                            Spacer(Modifier.width(12.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(note.title, fontSize = 16.sp, lineHeight = 22.sp, fontWeight = FontWeight.SemiBold)
+                                Text(note.detail, Modifier.padding(top = 4.dp), color = Color(0xffc7c7cc),
+                                    fontSize = 14.sp, lineHeight = 20.sp)
+                            }
+                        }
+                    }
                 }
             }
         }

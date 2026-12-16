@@ -62,6 +62,7 @@ fun rememberGuidePrefs(): GuidePrefs {
 fun Lens.restoreCameraSettings() {
     val prefs = activity.capturePrefs
     softwareHdr = HdrMode.entries.find { it.name == prefs.getString("softwareHdr", null) } ?: HdrMode.AUTO
+    autoNight = prefs.getBoolean("autoNight", false)
     hdr = prefs.getBoolean("hdr", true)
     deviceNight = prefs.getBoolean("deviceNight", true)
     nativeBlur = prefs.getBoolean("nativeBlur", false)
@@ -81,6 +82,7 @@ fun Lens.restoreRawPreference() {
 fun Lens.persistCameraSettings() {
     val editor = activity.capturePrefs.edit()
         .putString("softwareHdr", softwareHdr.name)
+        .putBoolean("autoNight", autoNight)
         .putBoolean("hdr", hdr)
         .putBoolean("deviceNight", deviceNight)
         .putBoolean("nativeBlur", nativeBlur)
@@ -138,9 +140,13 @@ fun CameraSettings(l: Lens, guides: GuidePrefs, dismiss: () -> Unit) {
     }
 }
 
+internal fun showAutoNight(mode: Mode, softwareCopy: Boolean, hdr: HdrMode) =
+    mode == Mode.AUTO && softwareCopy && hdr != HdrMode.ON
+
 @Composable
 private fun ModeSettings(l: Lens) {
     val ready = l.camera != null && !l.busy
+    val autoNightVisible = showAutoNight(l.mode, l.softwareCopyAvailable, l.softwareHdr)
     val exposure = l.camera?.cameraInfo?.exposureState
     val bracket = l.mode == Mode.AUTO && !l.deviceProcessing && l.enhance &&
         exposure?.isExposureCompensationSupported == true
@@ -218,7 +224,18 @@ private fun ModeSettings(l: Lens) {
                     }
                 }
             }
+            if (autoNightVisible) {
+                InsetLine()
+                Setting("Auto Night", Mark.NIGHT, l.autoNight, !l.busy) {
+                    l.autoNight = it
+                    save()
+                }
+            }
         }
+    }
+    if (autoNightVisible) {
+        Note("In low light, hold steady for three equal exposures to reduce grain. Flash or detected faces " +
+            "pause Auto Night. Luma HDR takes priority. See “Why this shot” in review.")
     }
     if (l.softwareCopyAvailable && l.denoiseEnabled) {
         Note(if (bracket) "Reduces grain on the processed copy. Luma skips this step when it combines HDR exposures."

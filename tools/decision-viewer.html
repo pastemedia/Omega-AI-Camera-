@@ -1,0 +1,352 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>Camera decisions · Luma</title>
+<style>
+:root {
+  --gold:#ffd16d; --ink:#f4f4f6; --muted:#a5a7af; --line:#303237;
+  --panel:#16171a; --canvas:#101114; --mono:ui-monospace,Consolas,monospace;
+  font:15px/1.45 system-ui,sans-serif; background:#0c0d0f; color:var(--ink)
+}
+* {box-sizing:border-box}
+body {margin:0 auto; max-width:1760px; padding:0 clamp(14px,3vw,48px) 28px}
+h1,h2,p {margin:0}
+h1 {font-size:1.2rem; font-weight:550; letter-spacing:-.03em}
+button,select {font:inherit; color:inherit; cursor:pointer}
+button {background:none; padding:0; border:0}
+button:focus-visible,select:focus-visible,[tabindex]:focus-visible {outline:2px solid white; outline-offset:3px}
+header,.brand,.controls,.row,.legend,.status,.line,.jump {display:flex; align-items:center; gap:12px}
+header {justify-content:space-between; padding:20px 0; border-bottom:1px solid var(--line)}
+.brand {gap:10px}
+.brand strong {letter-spacing:.27em; font-size:1rem}
+.brand h1 {border-left:1px solid #414349; padding-left:16px; margin-left:2px}
+.muted {color:var(--muted); font-size:.85rem}
+.kicker {font:600 .71rem/1.3 var(--mono); letter-spacing:.115em; text-transform:uppercase; color:var(--muted)}
+.scene {display:grid; grid-template-columns:minmax(260px,1.05fr) 1.25fr 1fr; gap:3vw; padding:24px 0; align-items:center}
+.scene p {margin-top:7px; font-size:.96rem; overflow-wrap:anywhere}
+.controls {gap:6px; margin-top:7px}
+select,.jump,.toggle,.relation {border:1px solid #383b42; background:#1b1d21; border-radius:9px}
+select {font-weight:600; padding:0 11px; height:44px; flex:1; min-width:0; width:0; text-overflow:ellipsis}
+.jump {justify-content:center; width:40px; height:44px}
+.jump:hover,.toggle:hover,.relation:hover,select:hover {border-color:#777980}
+#result {color:var(--gold); font-weight:600}
+.frame {background:var(--panel); border:1px solid var(--line); border-radius:17px; overflow:hidden}
+.row {justify-content:space-between; padding:12px 20px}
+.legend {gap:18px; font-size:.85rem}
+.status {gap:7px}
+.dot {width:9px; height:9px; border-radius:50%; border:1.5px solid #8e939e; flex:none}
+.active .dot {background:var(--gold); border-color:var(--gold)}
+.toggle {padding:8px 12px; font-size:.84rem; font-weight:550}
+.toggle[aria-pressed=true] {color:var(--gold); border-color:#ae904c; background:#332c1f}
+.viewport {
+  border-block:1px solid var(--line); overflow:auto; max-height:max(355px,55vh);
+  background:radial-gradient(#26282e .85px,transparent .9px) 0 0/17px 17px,var(--canvas);
+  scrollbar-color:#52555c var(--canvas); scrollbar-width:thin
+}
+#headers {position:sticky; top:0; height:35px; z-index:2; background:var(--canvas); border-bottom:1px solid #24262b}
+.stage {position:absolute; inset-block:0; display:flex; align-items:center; justify-content:center; font-size:.67rem}
+#graph {position:relative; isolation:isolate}
+#wires {position:absolute; inset:0; width:100%; height:100%; pointer-events:none; fill:none}
+.skill {
+  position:absolute; display:flex; align-items:center; gap:10px; padding:11px 13px;
+  border:1px solid #41444c; border-radius:10px; background:#1a1c21; color:#b2b5be;
+  text-align:left; font-size:.9rem; font-weight:550; line-height:1.3; overflow-wrap:anywhere
+}
+.skill.active {color:#ffe6ad; background:#2b251a; border-color:#94753e}
+.skill[aria-pressed=true] {background:var(--gold); border-color:var(--gold); color:#211a0e; box-shadow:0 0 0 4px #ffd16d20}
+.skill[aria-pressed=true] .dot {border-color:#312512}
+.skill.active[aria-pressed=true] .dot {background:#312512}
+.skill:hover {border-color:white}
+.faded {opacity:.28}
+.faded:hover,.faded:focus-visible {opacity:1}
+.edge {stroke:#51545d; stroke-width:1.25; stroke-dasharray:4 5}
+.edge.lit {stroke:#b18e4a; stroke-width:1.65; stroke-dasharray:none}
+.edge.direct {stroke:#ffda8e; stroke-width:2.25}
+.details {display:grid; grid-template-columns:1.3fr 1fr 1fr; padding:20px; gap:26px}
+h2 {font-size:1.12rem; font-weight:650; letter-spacing:-.015em}
+#state {color:var(--gold)}
+#state.off {color:var(--muted)}
+#why {margin-top:7px; color:#d5d7db; font-size:.91rem}
+.line {flex-wrap:wrap; gap:8px}
+.related {display:flex; flex-wrap:wrap; gap:6px; margin-top:9px}
+.relation {display:flex; gap:7px; align-items:center; padding:7px 10px; font-size:.84rem; text-align:left}
+footer {padding:14px 3px}
+[hidden] {display:none!important}
+@media(max-width:900px) {
+  .scene {grid-template-columns:1fr 1fr; gap:16px}
+  .picker {grid-column:1/-1}
+  .details {grid-template-columns:1fr 1fr; gap:16px}
+  .explanation {grid-column:1/-1}
+}
+@media(max-width:640px) {
+  header {align-items:flex-start; flex-direction:column; gap:5px; padding:15px 0}
+  .brand h1 {font-size:1.04rem}
+  .scene {display:block; padding:15px 0}
+  .scene .description .kicker {display:none}
+  .scene .description p {font-size:.87rem}
+  .row {padding:9px 11px; gap:6px}
+  .legend {font-size:.79rem; gap:10px}
+  .toggle {font-size:.77rem; padding:8px}
+  .details {display:flex; flex-direction:column; padding:15px}
+  .viewport {max-height:48svh; min-height:225px}
+  .relation {min-height:40px}
+  #why {margin-top:4px}
+}
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">
+    <svg aria-hidden="true" viewBox="0 0 40 40" width="34" height="34" fill="#ffd16d">
+      <circle cx="20" cy="20" r="18" fill="none" stroke="#ffd16d" stroke-width="2"/>
+      <path d="M20 6 Q21 19 34 20 Q21 21 20 34 Q19 21 6 20 Q19 19 20 6"/>
+      <circle cx="29" cy="11" r="2" fill="white"/>
+    </svg>
+    <strong>LUMA</strong><h1>Camera decisions</h1>
+  </div>
+  <div class="muted">Simulated scenes • On-device rules</div>
+</header>
+<main>
+  <section class="scene" aria-label="Scene comparison">
+    <div class="picker">
+      <label class="kicker" for="scene">Scene <span id="counter"></span></label>
+      <div class="controls">
+        <select id="scene"></select>
+        <button class="jump" id="back" aria-label="Previous scene">
+          <svg width="18" height="18" viewBox="0 0 20 20" aria-hidden="true"><path d="M13 4l-6 6 6 6" fill="none" stroke="currentColor" stroke-width="2"/></svg>
+        </button>
+        <button class="jump" id="next" aria-label="Next scene">
+          <svg width="18" height="18" viewBox="0 0 20 20" aria-hidden="true"><path d="M7 4l6 6-6 6" fill="none" stroke="currentColor" stroke-width="2"/></svg>
+        </button>
+      </div>
+    </div>
+    <div class="description"><div class="kicker">Conditions</div><p id="context"></p></div>
+    <div class="description"><div class="kicker">Decision</div><p id="result" aria-live="polite"></p></div>
+  </section>
+  <section class="frame" aria-label="Decision graph">
+    <div class="row">
+      <div class="legend">
+        <span class="status active"><span class="dot"></span><span id="onCount"></span></span>
+        <span class="status"><span class="dot"></span><span id="offCount"></span></span>
+      </div>
+      <button class="toggle" id="trace" aria-pressed="false">Trace inputs</button>
+    </div>
+    <div class="viewport" id="viewport" tabindex="0" aria-label="Decision stages. Select any rule to inspect it.">
+      <div id="headers" aria-hidden="true"></div>
+      <div id="graph"><svg id="wires" aria-hidden="true"></svg></div>
+    </div>
+    <div class="details">
+      <div class="explanation" aria-live="polite">
+        <div class="line"><h2 id="label"></h2><span class="kicker" id="state"></span></div>
+        <p id="why"></p>
+      </div>
+      <div><div class="kicker">Depends on</div><div id="parents" class="related"></div></div>
+      <div><div class="kicker">Feeds into</div><div id="children" class="related"></div></div>
+    </div>
+  </section>
+</main>
+<footer class="muted">Select a rule to see why Luma enabled or withheld it. Choose “Trace inputs” to highlight its dependencies and follow the same rule across scenes.</footer>
+<script id="traces" type="application/json">__TRACES_JSON__</script>
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const sample = [{
+  title:'Example · Backlit portrait', context:'A still subject in front of a bright window.',
+  result:'Combine exposures to retain highlight detail.',
+  nodes:[
+    {id:'preview',label:'Preview',active:true,reason:'The camera has a live image.',parents:[]},
+    {id:'light',label:'High contrast',active:true,reason:'The window is much brighter than the subject.',parents:['preview']},
+    {id:'dark',label:'Night stack',active:false,reason:'The preview has sufficient light.',parents:['preview']},
+    {id:'hdr',label:'HDR',active:true,reason:'The subject is steady and the scene has high contrast.',parents:['light']}
+  ]
+}];
+const raw = $('traces').textContent.trim();
+const scenes = raw.startsWith('__') ? sample : JSON.parse(raw);
+const graph = $('graph'), viewport = $('viewport'), wires = $('wires');
+const pad = n => String(n).padStart(2,'0');
+let nodes, stages, selected, focusInputs = false;
+
+function element(tag, className, text) {
+  const el = document.createElement(tag);
+  el.className = className;
+  if (text != null) el.textContent = text;
+  return el;
+}
+function ruleButton(n, style) {
+  const button = element('button',style + (n.active ? ' active' : ''));
+  button.append(element('span','dot'),element('span','',n.label));
+  button.setAttribute('aria-label',n.label + (n.active ? ', active' : ', withheld'));
+  button.onclick = () => inspect(n.id, style === 'relation');
+  return button;
+}
+
+// Assign each rule to the first column after all of its inputs.
+function layers(rows) {
+  const byId = new Map(), groups = [];
+  for (const row of rows) {
+    const inputs = row.parents.map(id => byId.get(id)).filter(Boolean);
+    const stage = inputs.reduce((d,p) => Math.max(d,p.stage+1),0);
+    const n = {...row, inputs, outputs:[], stage};
+    for (const p of inputs) p.outputs.push(n);
+    (groups[stage] ??= []).push(n);
+    byId.set(row.id,n);
+  }
+  return [byId,groups];
+}
+
+function show(index) {
+  index = (index + scenes.length) % scenes.length;
+  const {context,result,nodes:rows} = scenes[index];
+  $('scene').selectedIndex = index;
+  $('counter').textContent = pad(index+1) + ' / ' + pad(scenes.length);
+  $('context').textContent = context;
+  $('result').textContent = result;
+  const count = rows.filter(n => n.active).length;
+  $('onCount').textContent = count + ' active';
+  $('offCount').textContent = (rows.length-count) + ' withheld';
+  [nodes,stages] = layers(rows);
+  graph.replaceChildren(wires);
+  $('headers').replaceChildren();
+  stages.forEach((group,i) => {
+    $('headers').append(element('div','stage kicker','Stage '+pad(i+1)));
+    for (const n of group) {
+      n.button = ruleButton(n,'skill');
+      graph.append(n.button);
+    }
+  });
+  layout();
+  // While tracing, follow the selected rule across scenes.
+  const initial = nodes.get(scenes[index].focus) || [...nodes.values()].reverse().find(n => n.active) || rows[0];
+  inspect(focusInputs && nodes.has(selected) ? selected : initial.id,true);
+}
+
+function layout() {
+  const margin = 20, gap = 52, count = stages.length;
+  const room = viewport.clientWidth - margin*2 - gap*(count-1);
+  const width = Math.max(156, Math.min(226,Math.floor(room/count)));
+  const total = Math.max(viewport.clientWidth, width*count + gap*(count-1) + 2*margin);
+  const step = count === 1 ? 0 : (total - margin*2 - width)/(count-1);
+  for (const n of nodes.values()) {
+    n.button.style.width = width+'px';
+    n.button.style.height = 'auto';
+  }
+  // Allow wrapped labels and browser text scaling. No labels are truncated.
+  const height = Math.max(48,...[...nodes.values()].map(n => n.button.offsetHeight));
+  const maxRows = Math.max(...stages.map(group => group.length));
+  const canvasHeight = Math.max(230,maxRows*(height+18)+24);
+  $('headers').style.width = graph.style.width = total+'px';
+  graph.style.height = canvasHeight+'px';
+  stages.forEach((group,i) => {
+    const x = count === 1 ? (total-width)/2 : margin + step*i;
+    Object.assign($('headers').children[i].style,{left:x+'px',width:width+'px'});
+    group.forEach((n,j) => {
+      n.x = x;
+      n.y = canvasHeight/2 + (j - (group.length-1)/2)*(height+18);
+      Object.assign(n.button.style,{left:x+'px',top:(n.y-height/2)+'px',height:height+'px'});
+    });
+  });
+  wires.replaceChildren();
+  // Bypass intermediate cards through the nearest free gap in that column.
+  for (const n of nodes.values()) {
+    n.edges = n.inputs.map(p => {
+      let x = p.x+width, y = p.y, d = 'M'+x+' '+y;
+      function connect(toX,toY) {
+        const mid = (x+toX)/2;
+        d += ' C'+mid+' '+y+' '+mid+' '+toY+' '+toX+' '+toY;
+        x = toX;
+        y = toY;
+      }
+      for (let k=p.stage+1; k<n.stage; k++) {
+        const group = stages[k], first = group[0];
+        const ideal = p.y + (n.y-p.y)*(k-p.stage)/(n.stage-p.stage);
+        const pitch = height+18;
+        const lane = first.y + (Math.round((ideal-first.y)/pitch + .5)-.5)*pitch;
+        connect(first.x,lane);
+        x += width;
+        d += ' H'+x;
+      }
+      connect(n.x,n.y);
+      const edge = document.createElementNS('http://www.w3.org/2000/svg','path');
+      edge.setAttribute('d',d);
+      return {edge,p,n};
+    });
+  }
+  if (nodes.has(selected)) highlight();
+}
+
+function highlight() {
+  const inputs = new Set();
+  function visit(n) {
+    if (inputs.has(n)) return;
+    inputs.add(n);
+    n.inputs.forEach(visit);
+  }
+  visit(nodes.get(selected));
+  const links = [];
+  for (const n of nodes.values()) {
+    n.button.setAttribute('aria-pressed',String(n.id===selected));
+    n.button.classList.toggle('faded',focusInputs && !inputs.has(n));
+    for (const link of n.edges) {
+      const {edge,p} = link;
+      const active = p.active && n.active;
+      const direct = focusInputs ? inputs.has(n) : n.id===selected || p.id===selected;
+      edge.setAttribute('class','edge'+(active?' lit':'')+(direct?' direct':''));
+      edge.style.opacity = focusInputs && !direct ? '.13' : '1';
+      links.push({edge,order:direct ? 2 : active ? 1 : 0});
+    }
+  }
+  links.sort((a,b)=>a.order-b.order);
+  wires.replaceChildren(...links.map(link=>link.edge));
+}
+function reveal(button) {
+  // Pan the graph only. Changing scenes must not scroll the whole page.
+  const left = button.offsetLeft, top = button.offsetTop;
+  const right = left + button.offsetWidth, bottom = top + button.offsetHeight;
+  if (left < viewport.scrollLeft || right > viewport.scrollLeft + viewport.clientWidth)
+    viewport.scrollLeft = left - (viewport.clientWidth-button.offsetWidth)/2;
+  const available = viewport.clientHeight - $('headers').offsetHeight;
+  if (top < viewport.scrollTop || bottom > viewport.scrollTop + available)
+    viewport.scrollTop = top - (available-button.offsetHeight)/2;
+}
+function inspect(id,move) {
+  selected = id;
+  const n = nodes.get(id);
+  highlight();
+  $('label').textContent = n.label;
+  $('state').textContent = n.active ? 'Active' : 'Withheld';
+  $('state').classList.toggle('off',!n.active);
+  $('why').textContent = n.reason;
+  for (const [target,items,empty] of [
+    ['parents',n.inputs,'Scene input'],['children',n.outputs,'Final decision']
+  ]) {
+    const container = $(target);
+    container.replaceChildren(...items.map(item=>ruleButton(item,'relation')));
+    if (!items.length) container.append(element('span','muted',empty));
+  }
+  if (move) reveal(n.button);
+}
+
+scenes.forEach((scene,i)=>$('scene').add(new Option(scene.title,i)));
+$('scene').onchange = e => show(e.target.selectedIndex);
+$('back').onclick = () => show($('scene').selectedIndex-1);
+$('next').onclick = () => show($('scene').selectedIndex+1);
+$('trace').onclick = () => {
+  focusInputs = !focusInputs;
+  $('trace').setAttribute('aria-pressed',String(focusInputs));
+  highlight();
+};
+$('back').hidden = $('next').hidden = scenes.length === 1;
+show(0);
+let lastWidth = viewport.clientWidth;
+new ResizeObserver(() => {
+  if (viewport.clientWidth === lastWidth) return;
+  lastWidth = viewport.clientWidth;
+  layout();
+  reveal(nodes.get(selected).button);
+}).observe(viewport);
+</script>
+</body>
+</html>

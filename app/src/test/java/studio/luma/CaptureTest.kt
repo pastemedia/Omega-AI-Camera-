@@ -6,7 +6,8 @@ import org.junit.Test
 class CaptureTest {
     @Test fun autoBracketsOnlyWhenAStillHighContrastSceneNeedsIt() {
         fun extra(contrast: Boolean, moving: Boolean, flash: Boolean) =
-            bracketIndices(0,1f/3,-6..6,HdrMode.AUTO,contrast,moving,flash)
+            CapturePlan.evaluate(CaptureInputs(Mode.AUTO, evStep = 1f/3, evRange = -6..6, flash = flash,
+                scene = SceneEvidence(fresh=true, steady=true, contrast=contrast, motion=moving))).bracket
         assertEquals(listOf(-4,4), extra(true,false,false))
         assertTrue(extra(false,false,false).isEmpty())
         assertTrue(extra(true,true,false).isEmpty())
@@ -15,7 +16,7 @@ class CaptureTest {
 
     @Test fun respectsExposureLimitsAndManualEV() {
         fun extra(base: Int, mode: HdrMode = HdrMode.ON, step: Float = .5f) =
-            bracketIndices(base,step,-3..3,mode,false,false,false)
+            CapturePlan.evaluate(CaptureInputs(Mode.AUTO, baseEv=base, evStep=step, evRange=-3..3, hdr=mode)).bracket
         assertEquals(listOf(-2,3),extra(1))
         assertEquals(listOf(0),extra(3))
         assertEquals(listOf(0),extra(-3))

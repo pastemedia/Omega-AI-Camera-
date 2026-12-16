@@ -21,8 +21,11 @@ internal object NoiseReduction {
     private var model: NoiseModel? = null
 
     @Synchronized
-    fun prepare(context: Context, photo: Bitmap): NoiseFilter? {
-        if (min(photo.width, photo.height) < SIDE) return null
+    fun prepare(context: Context, photo: Bitmap, onUnavailable: () -> Unit = {}): NoiseFilter? {
+        if (min(photo.width, photo.height) < SIDE) {
+            onUnavailable()
+            return null
+        }
         return try {
             val net = model ?: NoiseModel.decode(context.assets.open(NOISE_FILE).use { it.readBytes() })
                 .also { model = it }
@@ -32,6 +35,7 @@ internal object NoiseReduction {
         } catch (e: Exception) {
             // Damaged or missing optional weights must never prevent capture.
             Log.w("Luma", "Skipping noise reduction", e)
+            onUnavailable()
             null
         }
     }

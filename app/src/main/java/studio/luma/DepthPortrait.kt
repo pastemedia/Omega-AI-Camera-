@@ -39,15 +39,17 @@ private fun inferDepth(context: Context, photo: Bitmap): FloatArray {
     return FloatArray(AREA).also { output.asFloatBuffer().get(it) }
 }
 
+internal fun depthFits(context: Context): Boolean =
+    context.getSystemService(ActivityManager::class.java)?.isLowRamDevice != true &&
+        Runtime.getRuntime().maxMemory() >= 192L * 1024 * 1024
+
 /**
  * Keep the subject sharp. Outside it, reduce blur on objects close to the
  * subject's estimated focal plane. Called after capture on the photo worker.
  * Takes ownership of the original mask and returns the mask to use and recycle.
  */
 internal fun refinePortraitDepth(context: Context, photo: Bitmap, mask: Bitmap): Bitmap {
-    val manager = context.getSystemService(ActivityManager::class.java)
-    if (manager?.isLowRamDevice == true || Runtime.getRuntime().maxMemory() < 192L * 1024 * 1024)
-        return mask
+    if (!depthFits(context)) return mask
     return try {
         val depth = inferDepth(context, photo)
         if (depth.any { !it.isFinite() }) return mask

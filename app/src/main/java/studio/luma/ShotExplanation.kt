@@ -1,0 +1,60 @@
+package studio.luma
+
+import studio.luma.Skill.*
+
+/** Facts recorded on the image worker only. They never enter the JPEG or shared intent. */
+internal class ProcessingTrace {
+    var maskUsed = false
+    var depthUsed = false
+    var noiseChecked = false
+    var noiseUnavailable = false
+    var filtered = false
+    var styleUsed = false
+}
+
+internal fun CapturePlan.notes(result: String, processed: ProcessingTrace? = null): List<CaptureNote> = buildList {
+    fun note(title: String, detail: String) { add(CaptureNote(title, detail)) }
+    when {
+        this@notes[RAW] -> note("Pro · RAW + JPEG", reason(RAW))
+        input.mode == Mode.PRO -> note("Pro", "Luma kept the camera JPEG without automatic edits.")
+        this@notes[DEVICE] -> note(if (input.mode == Mode.AUTO) "Device HDR" else "Device ${input.mode.title}",
+            "The camera handled capture. Luma skipped its own burst and noise filter.")
+        this@notes[HDR] -> note("Luma HDR", reason(HDR))
+        this@notes[NIGHT] -> note(if (input.mode == Mode.AUTO) "Auto Night" else "Night", reason(NIGHT))
+        input.mode == Mode.PORTRAIT -> note("Portrait", if (this@notes[MASK])
+            "You requested background blur. Luma looked for a person in the frame."
+            else "Background blur was set to zero.")
+        else -> note("Single exposure", when {
+            this@notes[FLASH] -> reason(FLASH)
+            !this@notes[SOFTWARE] -> reason(SOFTWARE)
+            input.scene.motion -> "Recent movement could cause double edges across multiple frames."
+            input.autoNight && input.scene.dark && input.hdr != HdrMode.ON -> reason(NIGHT)
+            input.hdr != HdrMode.OFF -> reason(HDR)
+            input.autoNight -> reason(NIGHT)
+            else -> "Automatic multi-frame capture was off."
+        })
+    }
+    if (input.tapPriority) note("Focus", "Your focus tap took priority over automatic face metering.")
+    if (this@notes[MOTION]) note("Motion protection", "Luma requested the 30 fps exposure range to limit motion blur.")
+    if (merged != null && frames > 1) {
+        note("Frame selection", when {
+            merged == 0 -> "No additional frame was usable. Processing continued with the first exposure."
+            this@notes[HDR] -> "Combined ${merged + 1} exposures. Fusion handled tone, so Luma skipped extra noise filtering."
+            else -> "Combined ${merged + 1} aligned frames before adjusting shadows."
+        })
+    }
+    if (processed != null) {
+        if (processed.maskUsed) note("Portrait blur", when {
+            processed.depthUsed -> "Luma used a person mask and estimated depth."
+            this@notes[DEPTH] -> "Depth was unavailable. Luma kept the person mask."
+            else -> reason(DEPTH)
+        })
+        if (processed.noiseChecked) note("AI noise reduction", when {
+            processed.noiseUnavailable -> "Luma could not run the noise check and skipped filtering."
+            processed.filtered -> "Luma applied its learned filter before colour grading."
+            else -> "Luma skipped smoothing because noise was low or fine texture needed protection."
+        })
+        if (processed.styleUsed) note("Photo style", "${style?.style?.title} was applied to the copy.")
+    }
+    note("Saved result", result)
+}

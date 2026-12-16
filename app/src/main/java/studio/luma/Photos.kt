@@ -13,7 +13,8 @@ import java.io.*
 import java.util.concurrent.TimeUnit
 import kotlin.math.*
 
-data class Shot(val original: Uri, val result: Uri, val message: String, val raw: Uri? = null, val label: String = "Enhanced")
+data class Shot(val original: Uri, val result: Uri, val message: String, val raw: Uri? = null, val label: String = "Enhanced",
+    val decisions: List<CaptureNote> = emptyList())
 
 internal fun ContentResolver.publish(name: String, write: (OutputStream) -> Unit): Uri {
     val values = ContentValues().apply {
@@ -35,15 +36,13 @@ internal fun ContentResolver.publish(name: String, write: (OutputStream) -> Unit
     }
 }
 
-fun savePhoto(
-    context: Context, file: File, mode: Mode, blur: Float, enhance: Boolean,
-    extras: List<File>, useDepth: Boolean, look: Look?, device: Boolean, bracketed: Boolean,
-    denoise: Boolean = true
-): Shot {
+internal fun savePhoto(context: Context, file: File, extras: List<File>, plan: CapturePlan): Shot {
+    val bracketed = plan[Skill.HDR]
+    val night = plan[Skill.NIGHT]
     val resolver = context.contentResolver
     val name = "Luma_${System.currentTimeMillis()}"
     val original = resolver.publish(name + "_original") { out -> file.inputStream().use { it.copyTo(out) } }
-    if (!enhance) return Shot(original, original, "Saved")
+    if (!plan.makeCopy) return Shot(original, original, "Saved", decisions = plan.notes("Camera JPEG saved."))
     return runCatching {
         val bitmap = ImageDecoder.decodeBitmap(ImageDecoder.createSource(file)) { decoder, info, _ ->
             val size = info.size
@@ -62,24 +61,29 @@ fun savePhoto(
             if (Build.VERSION.SDK_INT >= 34 && bitmap.hasGainmap()) bitmap.setGainmap(null)
             val merged = when {
                 bracketed -> fuseHdr(bitmap, extras)
-                mode == Mode.NIGHT -> stackNight(bitmap, extras)
+                night -> stackNight(bitmap, extras)
                 else -> 0
             }
-            if (!processPhoto(context, bitmap, mode, blur, useDepth, look, device, merged > 0 && bracketed, denoise))
-                return Shot(original, original, "No person detected · Original saved")
+            val resolved = plan.afterFusion(merged)
+            val trace = ProcessingTrace()
+            if (!processPhoto(context, bitmap, resolved, trace))
+                return Shot(original, original, "No person detected · Original saved",
+                    decisions = resolved.notes("No person was detected. Only the original JPEG was saved."))
             val result = resolver.publish(name) { check(bitmap.compress(Bitmap.CompressFormat.JPEG, 96, it)) }
             val status = when {
                 bracketed && merged > 0 -> "HDR · ${merged+1} frames combined"
                 bracketed -> "HDR unavailable · Single frame saved"
                 merged > 0 -> "Night · ${merged+1} frames combined"
-                mode == Mode.NIGHT && !device -> "Night · Single frame saved"
+                night -> "Night · Single frame saved"
                 else -> "Saved with original"
             }
-            Shot(original, result, status, label = look?.style?.title ?: "Enhanced")
+            Shot(original, result, status, label = resolved.style?.style?.title ?: "Enhanced",
+                decisions = resolved.notes("Original and processed JPEGs saved.", trace))
         } finally { bitmap.recycle() }
     }.getOrElse {
         android.util.Log.w("Luma", "Processing failed", it)
-        Shot(original, original, "Processing unavailable · Original saved")
+        Shot(original, original, "Processing unavailable · Original saved",
+            decisions = plan.notes("Processing failed. Only the original JPEG was saved."))
     }
 }
 
@@ -105,16 +109,21 @@ private fun subject(photo: Bitmap): Bitmap? {
 
 // Work one row at a time so full camera frames do not require several full-size copies.
 internal fun processPhoto(
-    context: Context, photo: Bitmap, mode: Mode, blur: Float, useDepth: Boolean,
-    look: Look?, device: Boolean, fused: Boolean, denoise: Boolean
+    context: Context, photo: Bitmap, plan: CapturePlan, trace: ProcessingTrace = ProcessingTrace()
 ): Boolean {
-    // A fused image with no look is already finished. Avoid a full-frame copy.
-    if ((device || fused) && look == null) return true
+    require(plan.merged != null)
+    val mode = plan.processingMode
+    val blur = plan.input.blur
+    val look = plan.style
+    if (!plan[Skill.TONE] && look == null) return true
     val w = photo.width
     val h = photo.height
-    val mask = if (!device && mode == Mode.PORTRAIT && blur > 0) {
+    val mask = if (plan[Skill.MASK]) {
         val person = subject(photo) ?: return false
-        if (useDepth) refinePortraitDepth(context, photo, person) else person
+        trace.maskUsed = true
+        if (plan[Skill.DEPTH]) refinePortraitDepth(context, photo, person).also {
+            trace.depthUsed = it !== person
+        } else person
     } else null
     val sample = Bitmap.createScaledBitmap(photo, 100, 100, true)
     val pixels = IntArray(10000)
@@ -124,14 +133,19 @@ internal fun processPhoto(
         StyleRenderer(it.style, pixels, it.strength, Retouch.predict(context, photo, it.style), w, h)
     }
     // A phone-processed JPEG or a fused bracket already has its own tone mapping.
-    val tone = if (device || fused) null else Tone(Scene(pixels).average, mode == Mode.NIGHT)
+    trace.styleUsed = renderer != null
+    val tone = if (plan[Skill.TONE]) Tone(Scene(pixels).average, mode == Mode.NIGHT) else null
     if (tone == null) {
         if (renderer != null) photo.transformBands { pixel, x, y -> renderer.render(pixel, x, y) }
         return true
     }
     // Measure the remaining noise after Night stacking. Vendor images and
     // successfully fused HDR brackets returned above have their own processing.
-    val filter = if (denoise && mode != Mode.PRO) NoiseReduction.prepare(context, photo) else null
+    trace.noiseChecked = plan[Skill.DENOISE]
+    val filter = if (trace.noiseChecked) NoiseReduction.prepare(context, photo) {
+        trace.noiseUnavailable = true
+    } else null
+    trace.filtered = filter != null
     val bg = mask?.let {
         val ratio = (max(w,h) / (480f - 404f*blur)).coerceAtLeast(2f)
         // Prefilter in stages to avoid aliasing fine detail.

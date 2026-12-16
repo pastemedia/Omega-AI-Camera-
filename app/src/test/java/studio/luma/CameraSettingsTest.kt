@@ -12,6 +12,19 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
 class CameraSettingsTest {
+    @Test fun autoNightRequiresEnhancedPhotoWithoutForcedHdr() {
+        for (mode in Mode.entries) {
+            for (hdr in HdrMode.entries) {
+                assertFalse(showAutoNight(mode, softwareCopy(mode, true, true), hdr))
+                assertFalse(showAutoNight(mode, softwareCopy(mode, false, false), hdr))
+                if (mode != Mode.AUTO) assertFalse(showAutoNight(mode, softwareCopy(mode, false, true), hdr))
+            }
+        }
+        assertFalse(showAutoNight(Mode.AUTO, true, HdrMode.ON))
+        assertTrue(showAutoNight(Mode.AUTO, true, HdrMode.AUTO))
+        assertTrue(showAutoNight(Mode.AUTO, true, HdrMode.OFF))
+    }
+
     @Test fun noiseReductionIsOnlyAvailableForSoftwareCopies() {
         for (mode in Mode.entries) {
             assertFalse(softwareCopy(mode, deviceProcessing = true, enhance = true))

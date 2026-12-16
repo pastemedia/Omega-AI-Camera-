@@ -10,8 +10,8 @@ android {
         applicationId 'studio.luma.camera'
         minSdk 29
         targetSdk 35
-        versionCode 5
-        versionName '3.2'
+        versionCode 6
+        versionName '3.3'
     }
     androidResources { noCompress += 'tflite' }
     packaging { jniLibs { useLegacyPackaging = true } }
@@ -37,4 +37,12 @@ dependencies {
     testImplementation 'junit:junit:4.13.2'
     testImplementation "org.robolectric:robolectric:4.14.1"
     testImplementation "androidx.compose.ui:ui-test-junit4:1.7.8"
+}
+
+// The debug unit tests export simulated scenes from the live camera policy.
+tasks.withType(Test).configureEach {
+    if (name == 'testDebugUnitTest') {
+        inputs.file(rootProject.file('tools/decision-viewer.html'))
+        outputs.file(layout.buildDirectory.file('reports/luma-decisions.html'))
+    }
 }

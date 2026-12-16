@@ -62,6 +62,20 @@ class NoiseModelTest {
         assertEquals(green, filter.restore(green,green,green,green,green))
     }
 
+    @Test fun reviewDistinguishesACleanPhotoFromAnUnavailableNoiseCheck() {
+        val plan = CapturePlan.evaluate(CaptureInputs(Mode.AUTO)).afterFusion(0)
+        fun explanation(side: Int): String {
+            val photo = Bitmap.createBitmap(side, side, Bitmap.Config.ARGB_8888)
+            photo.eraseColor(0xff888888.toInt())
+            val trace = ProcessingTrace()
+            assertTrue(processPhoto(context, photo, plan, trace))
+            photo.recycle()
+            return plan.notes("Saved", trace).single { it.title == "AI noise reduction" }.detail
+        }
+        assertTrue("noise was low" in explanation(60))
+        assertTrue("could not run" in explanation(12))
+    }
+
     @Test fun softwarePipelineReducesNoiseAndHonorsBypasses() {
         val rng = Random(51)
         val w = 257
@@ -70,7 +84,9 @@ class NoiseModelTest {
         fun process(enabled: Boolean, device: Boolean=false, fused: Boolean=false): IntArray {
             val photo = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
             photo.setPixels(pixels,0,w,0,0,w,h)
-            assertTrue(processPhoto(context, photo, Mode.AUTO, 0f, false, null, device, fused, enabled))
+            val plan = CapturePlan.evaluate(CaptureInputs(Mode.AUTO, device = device, denoise = enabled,
+                evRange = -6..6, evStep = .33f, hdr = if (fused) HdrMode.ON else HdrMode.OFF))
+            assertTrue(processPhoto(context, photo, plan.afterFusion(if (fused) 1 else 0)))
             val out = IntArray(pixels.size)
             photo.getPixels(out,0,w,0,0,w,h)
             photo.recycle()
