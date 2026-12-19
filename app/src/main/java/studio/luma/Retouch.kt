@@ -57,6 +57,7 @@ internal object Retouch {
         return try {
             val env = OrtEnvironment.getEnvironment()
             val net = session ?: OrtSession.SessionOptions().use { options ->
+                options.setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT)
                 options.setIntraOpNumThreads(2)
                 val model = context.assets.open("adaptive_photo_mobile_int8_qdq.onnx").use { it.readBytes() }
                 env.createSession(model, options).also { session = it }
